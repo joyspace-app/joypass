@@ -1,5 +1,5 @@
 const SITE = "pass.joyspace.app";
-const API = "https://api.joyspace.app/v1/";
+const API = "https://pass-api.joyspace.app/v1/";
 const REFRESH = 2000;
 const ALGORITHMS = [-49, -48, -7];
 const LINK_GONE = {

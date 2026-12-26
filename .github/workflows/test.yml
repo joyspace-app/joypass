@@ -1,0 +1,36 @@
+name: Test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: docker compose run --rm --build test
+
+  servers:
+    strategy:
+      fail-fast: false
+      matrix:
+        folder: [sign-in, setup]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: tests/${{ matrix.folder }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: docker compose --progress quiet --profile build build
+      - run: docker compose up --exit-code-from check --attach check
