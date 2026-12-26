@@ -90,8 +90,9 @@ async function request(method, path, body) {
   return response.status === 204 ? true : response.json();
 }
 
-function show({ title, text = "", facts = [], note = "", actions = [] }) {
+function show({ title, text = "", facts = [], note = "", actions = [], view = "task" }) {
   screen += 1;
+  document.body.dataset.view = view;
   byId("title").textContent = title;
   byId("text").textContent = text;
   byId("text").hidden = !text;
@@ -158,8 +159,8 @@ async function createPasskey(known = []) {
       rp: { id: SITE, name: "JoyPass" },
       user: {
         id: crypto.getRandomValues(new Uint8Array(32)),
-        name: "JoyPass for SSH",
-        displayName: "JoyPass for SSH",
+        name: "JoyPass",
+        displayName: "JoyPass",
       },
       challenge: crypto.getRandomValues(new Uint8Array(32)),
       pubKeyCredParams: ALGORITHMS.map((alg) => ({ type: "public-key", alg })),
@@ -215,7 +216,7 @@ async function openIdentity() {
   const used = await usePasskey(challenge);
   const found = await request("POST", "owner/session", { nonce, ...used });
   if (!found) {
-    throw new Error("JoyPass does not recognize this passkey. If you already use it, start ssh to your server and try again. If not, create one with sudo joypass.");
+    throw new Error("JoyPass does not recognize this passkey. If you already use it, connect to your server from the terminal and try again. If not, create one with sudo joypass.");
   }
   const { identity } = found;
   const passkey = passkeyOf(identity, used.credential);
@@ -286,7 +287,7 @@ async function setup(secret) {
   const choices = [["Create a passkey", create], ["Use my JoyPass passkey", use]];
   show({
     title: `Connect ${server.server_name}`,
-    text: "You will sign in to this server over SSH with a passkey: your fingerprint, face, or screen lock.",
+    text: "You will sign in to this server with a passkey: your fingerprint, face, or screen lock.",
     actions: hasUsedPasskey() ? choices.reverse() : choices,
   });
 }
@@ -364,7 +365,7 @@ async function signIn(id) {
   };
 
   show({
-    title: "Approve this SSH sign-in?",
+    title: "Approve this sign-in?",
     facts,
     note: "Approve only if you just started it.",
     actions: [["Approve with passkey", approve], ["Cancel", cancel], ...back],
@@ -421,7 +422,7 @@ function showSignIns(state, alerts) {
   show({
     title: signIns.length === 0 ? "No sign-ins are waiting" : "Waiting for you",
     text: signIns.length === 0
-      ? "Start ssh in your terminal. The sign-in appears here."
+      ? "Connect to a server from your terminal. The sign-in appears here."
       : "Choose the sign-in you just started.",
     actions: [...signIns, ...alerts],
   });
@@ -452,8 +453,9 @@ async function start() {
         await watch();
       };
       show({
-        title: "Sign in over SSH with a passkey",
-        text: "To connect a server, run sudo joypass on it and open the link it shows.",
+        view: "home",
+        title: "Open your servers with a passkey",
+        text: "No SSH keys to copy, no passwords to remember. One passkey works for all your servers.",
         actions: [["See my sign-ins", open]],
       });
     }

@@ -6,13 +6,19 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' https://pass-api.joyspace.app; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self' https://pass-api.joyspace.app; base-uri 'none'; form-action 'none'">
 <title>JoyPass</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/familjen-grotesk.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/app.js"></script>
 </head>
-<body>
-<header>JoyPass <span>for SSH</span></header>
+<body data-view="task">
+<header>
+<img src="/logo.svg" alt="JoyPass" width="156" height="44">
+<a href="https://github.com/joyspace-app/joypass" rel="noopener noreferrer">GitHub</a>
+</header>
+<div id="stage">
 <main aria-live="polite">
 <h1 id="title" tabindex="-1">Loading...</h1>
 <p id="text"></p>
@@ -21,6 +27,23 @@
 <p id="problem" role="alert" hidden></p>
 <div id="actions"></div>
 </main>
+<img id="pass" src="/pass.svg" alt="A sample pass: capybara signs in to the server web-1" width="560" height="640">
+</div>
+<section id="about">
+<ol>
+<li><h2>Connect a server once</h2><p>Run <code>sudo joypass</code> on it and open the link it shows.</p></li>
+<li><h2>Sign in as usual</h2><p>Nothing to install or configure on your computer.</p></li>
+<li><h2>Use your passkey</h2><p>Your fingerprint, face, or screen lock opens the session.</p></li>
+</ol>
+<p>Your server checks every passkey itself. JoyPass only delivers the request and cannot approve it for you.</p>
+</section>
+<footer>
+<p>Free and open source, Apache 2.0. In development, not released yet.</p>
+<nav>
+<a href="https://github.com/joyspace-app/joypass" rel="noopener noreferrer">Source code</a>
+<a href="https://github.com/joyspace-app/joypass/security" rel="noopener noreferrer">Report a vulnerability</a>
+</nav>
+</footer>
 <noscript>JoyPass needs JavaScript to use your passkey.</noscript>
 </body>
 </html>
