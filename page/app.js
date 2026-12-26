@@ -33,6 +33,39 @@ function rememberPasskey() {
   }
 }
 
+function browserLink() {
+  const address = `${location.host}/?browser${location.hash}`;
+  if (/Android/.test(navigator.userAgent)) {
+    return `intent://${address}#Intent;scheme=https;end`;
+  }
+  const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent)
+    || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  return isApple ? `x-safari-https://${address}` : null;
+}
+
+function isInsideApp() {
+  if (location.search === "?browser" || !browserLink()) {
+    return false;
+  }
+  const isBrowser = /CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|DuckDuckGo|YaBrowser|Brave/.test(navigator.userAgent);
+  return !window.PublicKeyCredential || (Boolean(window.webkit?.messageHandlers) && !isBrowser);
+}
+
+function leaveApp() {
+  const open = async () => {
+    location.href = browserLink();
+    leave();
+  };
+  const leave = () => show({
+    title: "Continue in your browser",
+    text: "Passkeys do not work inside this app.",
+    actions: [["Open browser", open], ...(window.PublicKeyCredential ? [["Stay here", stay]] : [])],
+  });
+  const stay = () => start(true);
+  leave();
+  location.href = browserLink();
+}
+
 async function loadCore() {
   const response = await fetch("/joypass.wasm");
   const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {});
@@ -93,6 +126,49 @@ async function request(method, path, body) {
   return response.status === 204 ? true : response.json();
 }
 
+function ownMark() {
+  const mark = document.createElement("span");
+  mark.className = "own";
+  mark.textContent = "Your IP";
+  return mark;
+}
+
+function shortAddress(address, size) {
+  const parts = address.split(":");
+  return parts.length > size ? `${parts.slice(0, size).join(":")}:...` : address;
+}
+
+function fillRow(button, { server, user, source, isOwn }) {
+  const name = document.createElement("strong");
+  const from = document.createElement("span");
+  name.textContent = `${user}@${server}`;
+  from.textContent = `from ${shortAddress(source, isOwn ? 2 : 4)}`;
+  button.className = "row";
+  button.setAttribute("aria-label", `${user} on ${server}, from ${source}${isOwn ? ", your IP" : ""}`);
+  button.replaceChildren(name, from, ...(isOwn ? [ownMark()] : []));
+}
+
+function copyable(source, term) {
+  const address = document.createElement("span");
+  const name = term.textContent;
+  address.className = "address";
+  address.textContent = source;
+  address.title = "Copy IP";
+  address.addEventListener("click", async () => {
+    if (!getSelection().isCollapsed) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(source);
+      term.textContent = "Copied";
+      setTimeout(() => (term.textContent = name), 1500);
+    } catch {
+      getSelection().selectAllChildren(address);
+    }
+  });
+  return address;
+}
+
 function show({ title, text = "", facts = [], warning = "", note = "", actions = [], view = "task" }) {
   screen += 1;
   document.body.dataset.view = view;
@@ -106,15 +182,13 @@ function show({ title, text = "", facts = [], warning = "", note = "", actions =
   byId("problem").hidden = true;
   byId("facts").hidden = facts.length === 0;
   byId("facts").replaceChildren(
-    ...facts.flatMap(([name, value, mark]) => {
+    ...facts.flatMap(([name, value, isOwn]) => {
       const term = document.createElement("dt");
       const detail = document.createElement("dd");
       term.textContent = name;
-      detail.textContent = value;
-      if (mark) {
-        const sign = document.createElement("span");
-        sign.textContent = mark;
-        detail.append(" ", sign);
+      detail.append(name === "From" ? copyable(value, term) : value);
+      if (isOwn) {
+        detail.append(" ", ownMark());
       }
       return [term, detail];
     }),
@@ -122,8 +196,12 @@ function show({ title, text = "", facts = [], warning = "", note = "", actions =
   const buttons = actions.map(([label, action, isQuiet], index) => {
     const isLink = typeof action === "string";
     const button = document.createElement(isLink ? "a" : "button");
-    button.textContent = label;
-    button.className = index === 0 && !isQuiet ? "main" : "";
+    if (typeof label === "string") {
+      button.textContent = label;
+      button.className = isQuiet && isLink ? "quiet" : index === 0 && !isQuiet ? "main" : "";
+    } else {
+      fillRow(button, label);
+    }
     if (isLink) {
       button.href = action;
       button.target = "_blank";
@@ -147,6 +225,13 @@ async function perform(action) {
     byId("problem").textContent = explain(error);
     byId("problem").hidden = false;
     buttons.forEach((button) => (button.disabled = false));
+    if (error.name === "NotAllowedError" && browserLink() && location.search !== "?browser" && !byId("actions").querySelector(".browser")) {
+      const button = document.createElement("button");
+      button.className = "browser";
+      button.textContent = "Open in browser";
+      button.addEventListener("click", () => (location.href = browserLink()));
+      byId("actions").append(button);
+    }
   }
 }
 
@@ -446,7 +531,7 @@ async function signIn(id) {
 
   show({
     title: "Did you just start this sign-in?",
-    facts: match === "same" ? [...facts.slice(0, 2), ["From", details.source, "Your IP"]] : facts,
+    facts: match === "same" ? [...facts.slice(0, 2), ["From", details.source, true]] : facts,
     warning: match === "different" ? `Yours is ${address}` : "",
     actions: [["Yes, use passkey", approve, true], ["No, cancel", cancel], ...back],
   });
@@ -488,7 +573,8 @@ function showSignIns(state, alerts) {
   };
   const signIns = state.sign_ins.map(({ id, message }) => {
     const { server, user, source } = ask("read_sign_in", { id, message });
-    return [`${user} on ${server}, from ${source}`, () => signIn(id), true];
+    const isOwn = compareAddresses(source, state.address) === "same";
+    return [{ server, user, source, isOwn }, () => signIn(id)];
   });
   const servers = state.new_servers;
   if (servers.length > 0) {
@@ -532,13 +618,17 @@ async function copyInstall() {
   }
 }
 
-async function start() {
+async function start(isStaying = false) {
   if (window.top !== window.self) {
     show({ title: "Open this page directly", text: "JoyPass does not work inside another website." });
     return;
   }
   const link = location.hash.slice(1);
   showInstall(link === "install");
+  if (isStaying !== true && link && isInsideApp()) {
+    leaveApp();
+    return;
+  }
   if (!window.PublicKeyCredential) {
     show({
       title: "Open this page in your browser",

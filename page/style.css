@@ -21,6 +21,7 @@
   --action: #1a0d08;
   --on-action: #ffffff;
   --line: #1a0d08;
+  --mark: #1a0d08;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -30,6 +31,7 @@
     --on-ground: #ffe9e1;
     --paper: #ff5b2e;
     --quiet: #1a0d08;
+    --mark: #ff5b2e;
   }
 }
 
@@ -48,8 +50,16 @@ header {
   padding-block: 20px;
 }
 
-header img {
+header svg {
   display: block;
+}
+
+.ticket {
+  fill: var(--mark);
+}
+
+.word {
+  fill: var(--on-ground);
 }
 
 * {
@@ -184,19 +194,33 @@ dd {
   letter-spacing: -0.025em;
 }
 
-#facts dd span {
+#facts dt {
+  min-width: 4.2em;
+}
+
+#facts .address {
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+#facts .own {
+  margin-left: 8px;
+}
+
+.own {
   position: relative;
   display: inline-block;
-  margin-left: 8px;
   padding: 2px 12px 2px 30px;
   border-radius: 14px;
   background: color-mix(in srgb, var(--ink) 10%, transparent);
   font-size: 0.88rem;
+  font-weight: 600;
   line-height: 24px;
   white-space: nowrap;
 }
 
-#facts dd span::before {
+.own::before {
   content: "";
   position: absolute;
   top: 5px;
@@ -207,7 +231,7 @@ dd {
   background: var(--ink);
 }
 
-#facts dd span::after {
+.own::after {
   content: "";
   position: absolute;
   top: 9px;
@@ -289,6 +313,38 @@ button,
   text-decoration: none;
   overflow-wrap: anywhere;
   cursor: pointer;
+}
+
+#actions .row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  padding: 14px;
+  border-radius: 20px;
+  font-weight: 500;
+  text-align: left;
+}
+
+#actions .row strong {
+  width: 100%;
+}
+
+#actions .row span {
+  font-size: 0.94rem;
+}
+
+#actions .row .own {
+  padding-right: 9px;
+  padding-left: 27px;
+  font-size: 0.8rem;
+}
+
+#actions .quiet {
+  border: 0;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 #actions .main,
