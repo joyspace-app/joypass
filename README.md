@@ -49,7 +49,7 @@ Sign-in and setup on Ubuntu 20.04, 24.04, 26.04, Debian 12, and Rocky Linux 9. R
 
 ```sh
 docker compose --profile build build
-docker compose up --exit-code-from check
+docker compose --profile build up --exit-code-from check --attach check check
 docker compose down -v
 ```
 

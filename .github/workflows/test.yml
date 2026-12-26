@@ -33,4 +33,4 @@ jobs:
         with:
           persist-credentials: false
       - run: docker compose --progress quiet --profile build build
-      - run: docker compose up --exit-code-from check --attach check
+      - run: docker compose --profile build up --exit-code-from check --attach check check
