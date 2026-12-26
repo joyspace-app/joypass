@@ -1,0 +1,17 @@
+[package]
+name = "joypass-stand"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64ct.workspace = true
+joypass-core = { path = "../core" }
+ml-dsa.workspace = true
+p256.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,7 @@
+#!/bin/sh
+for path in $(find /etc/ssh /etc/pam.d /etc/joypass /var/lib/joypass 2>/dev/null | sort); do
+  echo "$(stat -c '%n %a %U:%G' "$path") $([ -f "$path" ] && sha256sum < "$path")"
+done
+ls -d /run/joypass-setup.* 2>/dev/null
+for p in /proc/[0-9]*; do readlink "$p/exe" 2>/dev/null; done | grep joypass
+exit 0

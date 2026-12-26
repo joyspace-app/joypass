@@ -1,0 +1,124 @@
+name: joypass-sign-in-test
+
+services:
+  joypass:
+    build:
+      context: ../..
+      target: build
+    profiles: [build]
+  ubuntu2004:
+    build:
+      context: .
+      dockerfile: server.Dockerfile
+      additional_contexts:
+        joypass: service:joypass
+      args:
+        BASE: ubuntu:20.04
+    init: true
+    environment:
+      STAND_NAME: ubuntu2004
+    volumes:
+      - ubuntu2004-courier:/run/joypass/courier
+      - ubuntu2004-proof:/proof
+      - keys:/keys:ro
+  ubuntu2404:
+    build:
+      context: .
+      dockerfile: server.Dockerfile
+      additional_contexts:
+        joypass: service:joypass
+      args:
+        BASE: ubuntu:24.04
+    init: true
+    environment:
+      STAND_NAME: ubuntu2404
+    volumes:
+      - ubuntu2404-courier:/run/joypass/courier
+      - ubuntu2404-proof:/proof
+      - keys:/keys:ro
+  ubuntu2604:
+    build:
+      context: .
+      dockerfile: server.Dockerfile
+      additional_contexts:
+        joypass: service:joypass
+      args:
+        BASE: ubuntu:26.04
+    init: true
+    environment:
+      STAND_NAME: ubuntu2604
+    volumes:
+      - ubuntu2604-courier:/run/joypass/courier
+      - ubuntu2604-proof:/proof
+      - keys:/keys:ro
+  debian12:
+    build:
+      context: .
+      dockerfile: server.Dockerfile
+      additional_contexts:
+        joypass: service:joypass
+      args:
+        BASE: debian:12
+    init: true
+    environment:
+      STAND_NAME: debian12
+    volumes:
+      - debian12-courier:/run/joypass/courier
+      - debian12-proof:/proof
+      - keys:/keys:ro
+  rocky9:
+    build:
+      context: .
+      dockerfile: server.Dockerfile
+      additional_contexts:
+        joypass: service:joypass
+      args:
+        BASE: rockylinux:9
+    init: true
+    environment:
+      STAND_NAME: rocky9
+    volumes:
+      - rocky9-courier:/run/joypass/courier
+      - rocky9-proof:/proof
+      - keys:/keys:ro
+  check:
+    cap_add: [NET_ADMIN]
+    build:
+      context: .
+      dockerfile: check.Dockerfile
+      additional_contexts:
+        joypass: service:joypass
+    init: true
+    depends_on:
+      - ubuntu2004
+      - ubuntu2404
+      - ubuntu2604
+      - debian12
+      - rocky9
+    environment:
+      TARGETS: ubuntu2004 ubuntu2404 ubuntu2604 debian12 rocky9
+    volumes:
+      - keys:/keys
+      - ubuntu2004-courier:/courier/ubuntu2004
+      - ubuntu2004-proof:/proof/ubuntu2004
+      - ubuntu2404-courier:/courier/ubuntu2404
+      - ubuntu2404-proof:/proof/ubuntu2404
+      - ubuntu2604-courier:/courier/ubuntu2604
+      - ubuntu2604-proof:/proof/ubuntu2604
+      - debian12-courier:/courier/debian12
+      - debian12-proof:/proof/debian12
+      - rocky9-courier:/courier/rocky9
+      - rocky9-proof:/proof/rocky9
+
+volumes:
+  keys:
+  ubuntu2004-courier:
+  ubuntu2004-proof:
+  ubuntu2404-courier:
+  ubuntu2404-proof:
+  ubuntu2604-courier:
+  ubuntu2604-proof:
+  debian12-courier:
+  debian12-proof:
+  rocky9-courier:
+  rocky9-proof:

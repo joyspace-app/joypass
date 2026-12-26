@@ -1,0 +1,32 @@
+#!/bin/sh
+agent_pids() {
+  for p in /proc/[0-9]*; do
+    [ "$(readlink "$p/exe" 2>/dev/null)" = /usr/libexec/joypass/joypass-agent ] && echo "${p#/proc/}"
+  done
+}
+stop_agent() {
+  for p in $(agent_pids); do kill -9 "$p"; done
+  while [ -n "$(agent_pids)" ]; do sleep 0.05; done
+}
+kill_setup() {
+  if [ -e "/stand/kill-at-$1" ]; then
+    rm "/stand/kill-at-$1"
+    kill -9 "$PPID"
+    exit 1
+  fi
+}
+case "$*" in
+  "cat sshd.service") exit 0 ;;
+  "cat "*) exit 1 ;;
+  "restart joypass-agent.service")
+    kill_setup agent
+    stop_agent
+    setsid /usr/libexec/joypass/joypass-agent >> /stand/agent.log 2>&1 < /dev/null 9>&- &
+    ;;
+  "disable --now joypass-agent.service") stop_agent ;;
+  "try-reload-or-restart sshd.service")
+    kill_setup reload
+    if [ -e /stand/fail-reload ]; then rm /stand/fail-reload; exit 1; fi
+    kill -HUP "$(cat /stand/sshd.pid)"
+    ;;
+esac

@@ -1,0 +1,155 @@
+:root {
+  --ground: #f3f5f4;
+  --panel: #ffffff;
+  --ink: #15211d;
+  --soft: #55645e;
+  --line: #d5ddd9;
+  --accent: #0b6b4f;
+  --on-accent: #ffffff;
+  --alarm: #a3271c;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #0f1614;
+    --panel: #18211e;
+    --ink: #e8efec;
+    --soft: #9fb0a9;
+    --line: #2e3b36;
+    --accent: #5fd0a5;
+    --on-accent: #06251a;
+    --alarm: #ff9a8d;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 24px 16px 48px;
+  background: var(--ground);
+  color: var(--ink);
+  font: 17px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+header {
+  max-width: 440px;
+  margin: 0 auto 24px;
+  font-weight: 650;
+}
+
+header span {
+  color: var(--soft);
+  font-weight: 400;
+}
+
+main {
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 28px 24px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 1.55rem;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+  outline: none;
+}
+
+p {
+  margin: 0 0 20px;
+}
+
+main > :not([hidden]):not(:has(~ :not([hidden]):not(:empty))) {
+  margin-bottom: 0;
+}
+
+h1:has(+ [hidden]) {
+  margin-bottom: 20px;
+}
+
+#text,
+#note {
+  color: var(--soft);
+}
+
+#problem {
+  color: var(--alarm);
+}
+
+dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px 20px;
+  margin: 0 0 20px;
+  padding: 16px 0;
+  border-block: 1px solid var(--line);
+}
+
+dt {
+  color: var(--soft);
+}
+
+dd {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.95em;
+  overflow-wrap: anywhere;
+}
+
+#actions {
+  display: grid;
+  gap: 10px;
+}
+
+button,
+#actions a {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+  width: 100%;
+  min-height: 50px;
+  padding: 12px 18px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#actions .main {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+button:hover:enabled,
+#actions a:hover {
+  filter: brightness(1.08);
+}
+
+button:focus-visible,
+#actions a:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

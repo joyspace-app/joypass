@@ -1,0 +1,38 @@
+use joypass_core::JoyPassId;
+
+use crate::Result;
+
+#[derive(Debug, Default)]
+pub struct Options {
+    pub owner: Option<JoyPassId>,
+    pub users: Vec<String>,
+    pub server_name: Option<String>,
+    pub yes: bool,
+    pub dry_run: bool,
+}
+
+impl Options {
+    pub fn parse(arguments: &[&str]) -> Result<Self> {
+        let mut options = Self::default();
+        let mut rest = arguments.iter();
+        while let Some(name) = rest.next() {
+            let mut value = || {
+                rest.next()
+                    .copied()
+                    .ok_or_else(|| format!("{name} needs a value"))
+            };
+            match *name {
+                "--owner" => options.owner = Some(value()?.parse()?),
+                "--users" => {
+                    let names = value()?.split(',').filter(|name| !name.is_empty());
+                    options.users = names.map(str::to_owned).collect();
+                }
+                "--server-name" => options.server_name = Some(value()?.to_owned()),
+                "--yes" => options.yes = true,
+                "--dry-run" => options.dry_run = true,
+                _ => return Err(format!("unknown option {name}").into()),
+            }
+        }
+        Ok(options)
+    }
+}

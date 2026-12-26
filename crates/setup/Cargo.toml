@@ -1,0 +1,18 @@
+[package]
+name = "joypass-setup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+getrandom = "0.4"
+joypass-client = { path = "../client" }
+joypass-core = { path = "../core" }
+joypass-local = { path = "../local" }
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

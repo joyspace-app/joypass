@@ -1,0 +1,26 @@
+[package]
+name = "joypass-pam"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "pam_joypass"
+crate-type = ["cdylib"]
+
+[dependencies]
+joypass-local = { path = "../local" }
+rustix.workspace = true
+serde_json.workspace = true
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+multiple_unsafe_ops_per_block = "deny"

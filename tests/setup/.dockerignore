@@ -1,0 +1,7 @@
+*
+!*.sh
+!systemctl
+!approve
+!snapshot
+!check.py
+!*.Dockerfile

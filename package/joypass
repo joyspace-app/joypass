@@ -1,0 +1,144 @@
+#!/bin/sh
+set -u
+umask 077
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+LC_ALL=C
+export PATH LC_ALL
+tool=/usr/libexec/joypass/joypass-setup
+sshd=/usr/sbin/sshd
+work=
+
+stop() {
+  printf '%s\n' "$1" >&2
+  exit 1
+}
+
+usage() {
+  cat <<'TEXT'
+Usage:
+  sudo joypass              set up JoyPass for SSH
+  sudo joypass --dry-run    show what would change
+  sudo joypass remove       undo the setup
+
+Options for setup without questions:
+  --owner JOYPASS_ID        who signs in
+  --users NAME,NAME         accounts on this server
+  --server-name NAME        name shown in sign-in requests
+  --yes                     agree to the changes and risks shown by the setup
+TEXT
+}
+
+collect() {
+  facts=$1
+  mkdir -p "$facts/users" "$facts/groups" || return 1
+  "$tool" session > "$facts/session" || return 1
+  read -r address current < "$facts/session" || return 1
+  "$sshd" -T > "$facts/sshd" 2> "$facts/error" || return 1
+  { [ -z "$current" ] || getent passwd "$current"; getent passwd; } > "$facts/passwd"
+  getent shadow > "$facts/shadow"
+  "$tool" candidates "$facts" > "$facts/names" || return 1
+  while read -r name; do
+    "$sshd" -T -C "user=$name,host=$address,addr=$address,laddr=127.0.0.1,lport=22" \
+      > "$facts/users/$name" 2>> "$facts/error" || return 1
+    id -Gn "$name" > "$facts/groups/$name" 2> /dev/null
+  done < "$facts/names"
+}
+
+reload_ssh() {
+  for unit in ssh.service sshd.service; do
+    if systemctl cat "$unit" > /dev/null 2>&1; then
+      systemctl try-reload-or-restart "$unit"
+      return
+    fi
+  done
+  return 1
+}
+
+undo() {
+  "$tool" undo-ssh || return 1
+  "$sshd" -t || return 1
+  reload_ssh
+  reloaded=$?
+  "$tool" undo-pam || return 1
+  systemctl disable --now joypass-agent.service > /dev/null 2>&1
+  "$tool" forget && return "$reloaded"
+}
+
+settings_work() {
+  "$sshd" -t && collect "$1" && "$tool" check-settings "$1" "$work/before"
+}
+
+apply() {
+  "$tool" begin "$work/before" &&
+    "$tool" write-config "$work/before" &&
+    systemctl enable joypass-agent.service > /dev/null 2>&1 &&
+    systemctl restart joypass-agent.service &&
+    "$tool" check-agent &&
+    "$tool" write-ssh "$work/before" separate || return 1
+  if ! settings_work "$work/separate" 2> /dev/null; then
+    "$tool" write-ssh "$work/before" main && settings_work "$work/main" || return 1
+  fi
+  "$tool" write-pam &&
+    reload_ssh &&
+    "$tool" check-ssh "$work/before" &&
+    "$tool" finish
+}
+
+setup() {
+  if "$tool" unfinished; then
+    printf 'The previous setup did not finish. Restoring the previous settings.\n'
+    undo || stop 'Could not restore the previous settings.'
+  fi
+  if ! collect "$work/before"; then
+    cat "$work/before/error" >&2
+    stop 'The SSH settings on this server have an error. Fix it first. Nothing was changed.'
+  fi
+  "$tool" wizard "$work/before" "$@"
+  case $? in
+    0) ;;
+    10) printf 'Canceled. SSH was not changed.\n'; exit 0 ;;
+    11) exit 0 ;;
+    *) exit 1 ;;
+  esac
+  trap '' HUP INT TERM
+  if "$tool" installed; then
+    "$tool" write-config "$work/before" || stop 'Could not save the accounts.'
+  elif ! apply; then
+    if undo; then
+      stop 'JoyPass was not set up. The previous SSH settings are back.'
+    fi
+    stop 'JoyPass was not set up, and the previous settings could not be restored. Keep this session open and run: sudo joypass remove'
+  fi
+  "$tool" done "$work/before"
+}
+
+remove() {
+  "$tool" installed || "$tool" unfinished || stop 'JoyPass is not set up on this server.'
+  "$tool" confirm-removal "$@"
+  case $? in
+    0) ;;
+    10) printf 'Canceled. SSH was not changed.\n'; exit 0 ;;
+    *) exit 1 ;;
+  esac
+  trap '' HUP INT TERM
+  undo || stop 'JoyPass could not be removed completely. Keep this session open and try again.'
+  printf 'JoyPass was removed. The previous SSH settings are back.\n'
+}
+
+case ${1-} in
+  -h | --help) usage; exit 0 ;;
+esac
+[ "$(id -u)" = 0 ] || stop 'Run this command with sudo.'
+[ -x "$sshd" ] || stop 'OpenSSH server is not installed.'
+command -v systemctl > /dev/null || stop 'JoyPass needs systemd on this server.'
+mkdir -p /run/sshd && chmod 0755 /run/sshd
+exec 9> /run/joypass.lock
+flock -n 9 || stop 'Another JoyPass setup is running.'
+work=$(mktemp -d /run/joypass-setup.XXXXXX) || exit 1
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+
+case ${1-} in
+  remove) shift; remove "$@" ;;
+  *) setup "$@" ;;
+esac

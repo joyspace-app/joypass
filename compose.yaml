@@ -1,0 +1,7 @@
+name: joypass
+
+services:
+  test:
+    build:
+      context: .
+      target: test

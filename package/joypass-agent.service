@@ -1,0 +1,20 @@
+[Unit]
+Description=JoyPass sign-in agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/libexec/joypass/joypass-agent
+Restart=always
+RestartSec=1
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+StateDirectory=joypass
+StateDirectoryMode=0700
+RuntimeDirectory=joypass
+RuntimeDirectoryMode=0700
+
+[Install]
+WantedBy=multi-user.target

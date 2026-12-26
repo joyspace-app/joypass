@@ -1,0 +1,466 @@
+const SITE = "pass.joyspace.app";
+const API = "https://api.joyspace.app/v1/";
+const REFRESH = 2000;
+const ALGORITHMS = [-49, -48, -7];
+const LINK_GONE = {
+  title: "This link no longer works",
+  text: "It has expired or was already used.",
+};
+
+const byId = (id) => document.getElementById(id);
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+let core;
+let session = null;
+let screen = 0;
+
+function hasUsedPasskey() {
+  try {
+    return localStorage.getItem("passkey") === "used";
+  } catch {
+    return false;
+  }
+}
+
+function rememberPasskey() {
+  try {
+    localStorage.setItem("passkey", "used");
+  } catch {
+    return;
+  }
+}
+
+async function loadCore() {
+  const response = await fetch("/joypass.wasm");
+  const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {});
+  core = instance.exports;
+}
+
+function ask(call, values) {
+  const input = encoder.encode(JSON.stringify({ call, ...values }));
+  const start = core.reserve(input.length);
+  new Uint8Array(core.memory.buffer, start, input.length).set(input);
+  const output = core.call(start, input.length);
+  const length = new DataView(core.memory.buffer).getUint32(output, true);
+  const text = decoder.decode(new Uint8Array(core.memory.buffer, output + 4, length));
+  core.release(output, length);
+  const answer = JSON.parse(text);
+  if ("error" in answer) {
+    throw new Error("JoyPass could not verify the data it received. Nothing was approved.");
+  }
+  return answer.ok;
+}
+
+function toText(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const plain = Array.from(bytes, (byte) => String.fromCharCode(byte)).join("");
+  return btoa(plain).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+}
+
+function toBytes(text) {
+  const plain = atob(text.replaceAll("-", "+").replaceAll("_", "/"));
+  return Uint8Array.from(plain, (char) => char.charCodeAt(0));
+}
+
+async function request(method, path, body) {
+  const headers = {};
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+  if (session) {
+    headers.Authorization = `Bearer ${session}`;
+  }
+  const response = await fetch(API + path, {
+    method,
+    headers,
+    cache: "no-store",
+    credentials: "omit",
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (response.status === 404) {
+    return null;
+  }
+  if (response.status === 403 && session) {
+    session = null;
+    throw new Error("Your time on this page ran out. Open it again.");
+  }
+  if (!response.ok) {
+    throw new Error("JoyPass is not available right now. Try again.");
+  }
+  return response.status === 204 ? true : response.json();
+}
+
+function show({ title, text = "", facts = [], note = "", actions = [] }) {
+  screen += 1;
+  byId("title").textContent = title;
+  byId("text").textContent = text;
+  byId("text").hidden = !text;
+  byId("note").textContent = note;
+  byId("note").hidden = !note;
+  byId("problem").hidden = true;
+  byId("facts").hidden = facts.length === 0;
+  byId("facts").replaceChildren(
+    ...facts.flatMap(([name, value]) => {
+      const term = document.createElement("dt");
+      const detail = document.createElement("dd");
+      term.textContent = name;
+      detail.textContent = value;
+      return [term, detail];
+    }),
+  );
+  const buttons = actions.map(([label, action, isQuiet], index) => {
+    const isLink = typeof action === "string";
+    const button = document.createElement(isLink ? "a" : "button");
+    button.textContent = label;
+    button.className = index === 0 && !isQuiet ? "main" : "";
+    if (isLink) {
+      button.href = action;
+      button.target = "_blank";
+      button.rel = "noopener noreferrer";
+    } else {
+      button.addEventListener("click", () => perform(action));
+    }
+    return button;
+  });
+  byId("actions").replaceChildren(...buttons);
+  byId("title").focus({ preventScroll: true });
+}
+
+async function perform(action) {
+  const buttons = [...byId("actions").children];
+  buttons.forEach((button) => (button.disabled = true));
+  byId("problem").hidden = true;
+  try {
+    await action();
+  } catch (error) {
+    byId("problem").textContent = explain(error);
+    byId("problem").hidden = false;
+    buttons.forEach((button) => (button.disabled = false));
+  }
+}
+
+function explain(error) {
+  if (error.name === "NotAllowedError") {
+    return "The passkey was not used. Try again when you are ready.";
+  }
+  if (error.name === "InvalidStateError") {
+    return "This device already has your passkey. Choose another device.";
+  }
+  if (error instanceof TypeError) {
+    return "No connection to JoyPass. Check your internet connection and try again.";
+  }
+  return error.message;
+}
+
+async function createPasskey(known = []) {
+  const credential = await navigator.credentials.create({
+    publicKey: {
+      rp: { id: SITE, name: "JoyPass" },
+      user: {
+        id: crypto.getRandomValues(new Uint8Array(32)),
+        name: "JoyPass for SSH",
+        displayName: "JoyPass for SSH",
+      },
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      pubKeyCredParams: ALGORITHMS.map((alg) => ({ type: "public-key", alg })),
+      authenticatorSelection: {
+        residentKey: "required",
+        requireResidentKey: true,
+        userVerification: "required",
+      },
+      excludeCredentials: known.map((id) => ({ type: "public-key", id: toBytes(id) })),
+      attestation: "none",
+    },
+  });
+  const data = credential.response.getAuthenticatorData();
+  const flags = new Uint8Array(data)[32];
+  return {
+    credential: toText(credential.rawId),
+    passkey: ask("read_passkey", { data: toText(data) }),
+    synced: (flags & 0x10) !== 0,
+  };
+}
+
+async function usePasskey(challenge, allowed = []) {
+  const credential = await navigator.credentials.get({
+    publicKey: {
+      rpId: SITE,
+      challenge: toBytes(challenge),
+      userVerification: "required",
+      allowCredentials: allowed.map((id) => ({ type: "public-key", id: toBytes(id) })),
+    },
+  });
+  return {
+    credential: toText(credential.rawId),
+    assertion: {
+      authenticator_data: toText(credential.response.authenticatorData),
+      client_data_json: toText(credential.response.clientDataJSON),
+      signature: toText(credential.response.signature),
+    },
+  };
+}
+
+function passkeyOf(identity, credential) {
+  const found = identity.credentials.find((item) => item.credential === credential);
+  if (!found) {
+    throw new Error("JoyPass does not know this passkey.");
+  }
+  return found.passkey;
+}
+
+async function openIdentity() {
+  session = null;
+  const { nonce } = await request("POST", "owner/challenge");
+  const challenge = ask("owner_challenge", { nonce });
+  const used = await usePasskey(challenge);
+  const found = await request("POST", "owner/session", { nonce, ...used });
+  if (!found) {
+    throw new Error("JoyPass does not recognize this passkey. If you already use it, start ssh to your server and try again. If not, create one with sudo joypass.");
+  }
+  const { identity } = found;
+  const passkey = passkeyOf(identity, used.credential);
+  ask("check_identity", { identity, passkey, challenge, assertion: used.assertion });
+  session = found.session;
+  rememberPasskey();
+  return identity;
+}
+
+async function setup(secret) {
+  session = null;
+  const mailbox = ask("mailbox", { secret });
+  const server = await request("GET", `setup/${mailbox}`);
+  if (!server) {
+    show({ ...LINK_GONE, note: "If you did not open it before, cancel the setup in your terminal. Then run sudo joypass again." });
+    return;
+  }
+
+  const connect = async (identity) => {
+    const answer = ask("connect_server", { secret, id: identity.id });
+    if (!(await request("POST", `setup/${mailbox}`, answer))) {
+      show(LINK_GONE);
+      return false;
+    }
+    history.replaceState(null, "", "/");
+    return true;
+  };
+
+  const connected = async (identity) => {
+    const state = await request("GET", "owner");
+    const actions = await alertActions(state);
+    show({
+      title: "Passkey confirmed",
+      text: "Go back to your terminal to finish the setup.",
+      facts: [["Server", server.server_name], ["JoyPass ID", identity.id]],
+      note: actions.length === 0
+        ? "The terminal must show the same JoyPass ID."
+        : "The terminal must show the same JoyPass ID. Connect alerts to see each sign-in on your phone.",
+      actions,
+    });
+  };
+
+  const create = async () => {
+    const made = await createPasskey();
+    const identity = {
+      ...ask("new_identity", { passkey: made.passkey }),
+      credentials: [{ credential: made.credential, passkey: made.passkey }],
+    };
+    session = (await request("PUT", `ids/${identity.id}`, identity)).session;
+    rememberPasskey();
+    if (!(await connect(identity))) {
+      return;
+    }
+    if (made.synced) {
+      await connected(identity);
+    } else {
+      offerSecond(identity, () => connected(identity));
+    }
+  };
+
+  const use = async () => {
+    const identity = await openIdentity();
+    if (await connect(identity)) {
+      await connected(identity);
+    }
+  };
+
+  const choices = [["Create a passkey", create], ["Use my JoyPass passkey", use]];
+  show({
+    title: `Connect ${server.server_name}`,
+    text: "You will sign in to this server over SSH with a passkey: your fingerprint, face, or screen lock.",
+    actions: hasUsedPasskey() ? choices.reverse() : choices,
+  });
+}
+
+async function alertActions(state, mayMove = false) {
+  if (!state.can_connect_alerts || (state.alerts && !mayMove)) {
+    return [];
+  }
+  const { link } = await request("POST", "owner/alerts");
+  return [[state.alerts ? "Move alerts to another chat" : "Connect alerts in Telegram", link, state.alerts]];
+}
+
+function offerSecond(identity, finish) {
+  const known = identity.credentials.map((item) => item.credential);
+
+  const add = async () => {
+    const made = await createPasskey(known);
+    show({
+      title: "Confirm the new passkey",
+      text: "Use your first passkey once more to allow the new one.",
+      actions: [["Confirm", () => confirm(made)], ["Skip", finish]],
+    });
+  };
+
+  const confirm = async (made) => {
+    const change = { add: made.passkey };
+    const used = await usePasskey(ask("prepare_change", { identity, change }), known);
+    const signer = passkeyOf(identity, used.credential);
+    const next = {
+      ...ask("apply_change", { identity, signed: { change, signer, assertion: used.assertion } }),
+      credentials: [...identity.credentials, { credential: made.credential, passkey: made.passkey }],
+    };
+    await request("PUT", `ids/${identity.id}`, next);
+    await finish();
+  };
+
+  show({
+    title: "Add a second passkey",
+    text: "This passkey is only on this device. Add a second one now, so you can still sign in if you lose it.",
+    note: "Choose another device or a security key.",
+    actions: [["Add another passkey", add], ["Later", finish]],
+  });
+}
+
+async function signIn(id) {
+  const back = session ? [["Back to sign-ins", watch]] : [];
+  const found = await request("GET", `sign-in/${id}`);
+  if (!found) {
+    show({ ...LINK_GONE, actions: back });
+    return;
+  }
+  const { message, identities } = found;
+  const details = ask("read_sign_in", { id, message });
+  const facts = [["Server", details.server], ["User", details.user], ["From", details.source]];
+
+  const approve = async () => {
+    const allowed = identities.flatMap((identity) => identity.credentials.map((item) => item.credential));
+    const used = await usePasskey(details.challenge, allowed);
+    const identity = identities.find((one) => one.credentials.some((item) => item.credential === used.credential));
+    if (!identity) {
+      throw new Error("This passkey cannot sign in to this server.");
+    }
+    const passkey = passkeyOf(identity, used.credential);
+    const answer = ask("approve_sign_in", { message, identity, passkey, assertion: used.assertion });
+    if (!(await request("POST", `sign-in/${id}`, answer))) {
+      show({ ...LINK_GONE, actions: back });
+      return;
+    }
+    show({ title: "Approved", text: "Your terminal opens in a few seconds.", facts, actions: back });
+  };
+
+  const cancel = async () => {
+    await request("POST", `sign-in/${id}`, "cancel");
+    show({ title: "Canceled", text: "The connection was closed.", facts, actions: back });
+  };
+
+  show({
+    title: "Approve this SSH sign-in?",
+    facts,
+    note: "Approve only if you just started it.",
+    actions: [["Approve with passkey", approve], ["Cancel", cancel], ...back],
+  });
+}
+
+async function watch() {
+  let shown;
+  const refresh = async () => {
+    const state = await request("GET", "owner");
+    const text = JSON.stringify([state.alerts, state.new_servers, state.sign_ins.map((one) => one.id)]);
+    if (text !== shown) {
+      const alerts = await alertActions(state, true);
+      showSignIns(state, alerts);
+      shown = text;
+    }
+    const own = screen;
+    setTimeout(() => {
+      if (own === screen && session) {
+        refresh().catch((error) => {
+          byId("problem").textContent = explain(error);
+          byId("problem").hidden = false;
+          setTimeout(() => own === screen && session && watch().catch(() => {}), REFRESH);
+        });
+      }
+    }, REFRESH);
+  };
+  await refresh();
+}
+
+function showSignIns(state, alerts) {
+  const decide = (servers, allow) => async () => {
+    for (const { name } of servers) {
+      await request("POST", `owner/servers/${name}`, { allow });
+    }
+    await watch();
+  };
+  const signIns = state.sign_ins.map(({ id, message }) => {
+    const { server, user, source } = ask("read_sign_in", { id, message });
+    return [`${user} on ${server}, from ${source}`, () => signIn(id)];
+  });
+  const servers = state.new_servers;
+  if (servers.length > 0) {
+    const names = servers.map((one) => ["Server", one.server_name]);
+    show({
+      title: servers.length === 1 ? "Allow this new server?" : `Allow ${servers.length} new servers?`,
+      text: "It asks to send you sign-in alerts. This does not let anyone sign in.",
+      facts: names,
+      note: "Allow only what you just set up.",
+      actions: [["Allow", decide(servers, true)], ["Block", decide(servers, false)], ...signIns],
+    });
+    return;
+  }
+  show({
+    title: signIns.length === 0 ? "No sign-ins are waiting" : "Waiting for you",
+    text: signIns.length === 0
+      ? "Start ssh in your terminal. The sign-in appears here."
+      : "Choose the sign-in you just started.",
+    actions: [...signIns, ...alerts],
+  });
+}
+
+async function start() {
+  if (window.top !== window.self) {
+    show({ title: "Open this page directly", text: "JoyPass does not work inside another website." });
+    return;
+  }
+  if (!window.PublicKeyCredential) {
+    show({
+      title: "Open this page in your browser",
+      text: "This app cannot use passkeys. Copy the link and open it in Chrome, Safari, Edge, or Firefox.",
+    });
+    return;
+  }
+  const link = location.hash.slice(1);
+  try {
+    await loadCore();
+    if (/^[0-9a-f]{64}$/.test(link)) {
+      await signIn(link);
+    } else if (/^[1-9A-HJ-NP-Za-km-z]{22}$/.test(link)) {
+      await setup(link);
+    } else {
+      const open = async () => {
+        await openIdentity();
+        await watch();
+      };
+      show({
+        title: "Sign in over SSH with a passkey",
+        text: "To connect a server, run sudo joypass on it and open the link it shows.",
+        actions: [["See my sign-ins", open]],
+      });
+    }
+  } catch (error) {
+    show({ title: "Something went wrong", text: explain(error), actions: [["Try again", start]] });
+  }
+}
+
+window.addEventListener("hashchange", start);
+start();

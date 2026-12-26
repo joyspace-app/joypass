@@ -1,0 +1,89 @@
+name: joypass-setup-test
+
+services:
+  joypass:
+    build:
+      context: ../..
+      target: build
+    profiles: [build]
+  ubuntu2004:
+    build:
+      context: .
+      dockerfile: server.Dockerfile
+      additional_contexts:
+        joypass: service:joypass
+      args:
+        BASE: ubuntu:20.04
+    init: true
+    hostname: ubuntu2004
+    volumes:
+      - keys:/keys:ro
+  ubuntu2404:
+    build:
+      context: .
+      dockerfile: server.Dockerfile
+      additional_contexts:
+        joypass: service:joypass
+      args:
+        BASE: ubuntu:24.04
+    init: true
+    hostname: ubuntu2404
+    volumes:
+      - keys:/keys:ro
+  ubuntu2604:
+    build:
+      context: .
+      dockerfile: server.Dockerfile
+      additional_contexts:
+        joypass: service:joypass
+      args:
+        BASE: ubuntu:26.04
+    init: true
+    hostname: ubuntu2604
+    volumes:
+      - keys:/keys:ro
+  debian12:
+    build:
+      context: .
+      dockerfile: server.Dockerfile
+      additional_contexts:
+        joypass: service:joypass
+      args:
+        BASE: debian:12
+    init: true
+    hostname: debian12
+    volumes:
+      - keys:/keys:ro
+  rocky9:
+    build:
+      context: .
+      dockerfile: server.Dockerfile
+      additional_contexts:
+        joypass: service:joypass
+      args:
+        BASE: rockylinux:9
+    init: true
+    hostname: rocky9
+    volumes:
+      - keys:/keys:ro
+  check:
+    cap_add: [NET_ADMIN]
+    build:
+      context: .
+      dockerfile: check.Dockerfile
+      additional_contexts:
+        joypass: service:joypass
+    init: true
+    depends_on:
+      - ubuntu2004
+      - ubuntu2404
+      - ubuntu2604
+      - debian12
+      - rocky9
+    environment:
+      TARGETS: ubuntu2004 ubuntu2404 ubuntu2604 debian12 rocky9
+    volumes:
+      - keys:/keys
+
+volumes:
+  keys:
