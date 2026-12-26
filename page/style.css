@@ -5,7 +5,14 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: "Alfa Slab One";
+  src: url("/alfa-slab-one.woff2") format("woff2");
+  font-display: swap;
+}
+
 :root {
+  --band: #1a0d08;
   --ground: #ff5b2e;
   --on-ground: #1a0d08;
   --paper: #ffffff;
@@ -18,11 +25,31 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
+    --band: #110805;
     --ground: #1f100b;
     --on-ground: #ffe9e1;
     --paper: #ff5b2e;
     --quiet: #1a0d08;
   }
+}
+
+header,
+#stage,
+#about,
+#promise,
+#legal {
+  width: 100%;
+  max-width: 1360px;
+  margin-inline: auto;
+  padding-inline: max(5vw, 20px);
+}
+
+header {
+  padding-block: 20px;
+}
+
+header img {
+  display: block;
 }
 
 * {
@@ -40,51 +67,11 @@ body {
   min-height: 100vh;
   min-height: 100dvh;
   margin: 0;
-  padding: 0 max(5vw, 20px);
   background: var(--ground);
   color: var(--on-ground);
   font: 17px/1.5 "Familjen Grotesk", "Helvetica Neue", Arial, sans-serif;
   word-spacing: 0.08em;
   overflow-x: clip;
-}
-
-header,
-footer,
-#stage,
-#about {
-  width: 100%;
-  max-width: 1120px;
-  margin-inline: auto;
-}
-
-header,
-footer,
-nav {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 24px;
-}
-
-header {
-  padding-block: 18px;
-}
-
-header a,
-footer a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  color: inherit;
-  font-weight: 600;
-  text-underline-offset: 4px;
-}
-
-footer {
-  margin-top: auto;
-  padding-block: 20px;
-  font-size: 0.94rem;
 }
 
 p,
@@ -95,10 +82,8 @@ ol {
 }
 
 h1 {
-  font-size: 2.1rem;
-  font-weight: 700;
-  line-height: 1.05;
-  letter-spacing: -0.02em;
+  font: 1.75rem/1.15 "Alfa Slab One", Rockwell, serif;
+  word-spacing: normal;
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
@@ -237,17 +222,12 @@ button:disabled {
   cursor: default;
 }
 
-#pass,
-#about {
-  display: none;
-}
-
 [data-view="home"] #stage {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   align-items: center;
   gap: 24px 5vw;
-  padding-block: 8px 32px;
+  padding-block: 12px 56px;
 }
 
 [data-view="home"] main {
@@ -261,9 +241,8 @@ button:disabled {
 }
 
 [data-view="home"] h1 {
-  font-size: clamp(2.7rem, 6.4vw, 5rem);
-  line-height: 0.96;
-  letter-spacing: -0.03em;
+  font-size: clamp(2.3rem, 5.3vw, 4.7rem);
+  line-height: 1.06;
 }
 
 [data-view="home"] #text {
@@ -284,44 +263,138 @@ button:disabled {
 [data-view="home"] #pass {
   display: block;
   width: 100%;
-  max-width: 470px;
+  max-width: 540px;
   height: auto;
   margin-inline: auto;
 }
 
-[data-view="home"] #about {
-  display: grid;
-  gap: 28px;
-  padding-block: 32px;
-  border-top: 3px dashed;
+[data-view="task"] #pass,
+[data-view="task"] #about,
+[data-view="task"] #promise {
+  display: none;
 }
 
-#about ol {
+#about {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 24px 5vw;
-  padding: 0;
+  margin-bottom: 72px;
   list-style: none;
 }
 
-#about h2 {
-  font-size: 1.4rem;
-  line-height: 1.15;
-  letter-spacing: -0.01em;
+#about li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 34px 36px 36px;
+  background: radial-gradient(circle 14px at 0 0, transparent 97%, var(--paper)) left top / 51% 51% no-repeat,
+    radial-gradient(circle 14px at 100% 0, transparent 97%, var(--paper)) right top / 51% 51% no-repeat,
+    radial-gradient(circle 14px at 0 100%, transparent 97%, var(--paper)) left bottom / 51% 51% no-repeat,
+    radial-gradient(circle 14px at 100% 100%, transparent 97%, var(--paper)) right bottom / 51% 51% no-repeat;
+  color: var(--ink);
+}
+
+#about li + li::before {
+  content: "";
+  position: absolute;
+  inset: 22px auto 22px -1px;
+  border-left: 3px dotted var(--ink);
+}
+
+h2 {
+  font: 1.4rem/1.2 "Alfa Slab One", Rockwell, serif;
+  word-spacing: normal;
 }
 
 #about li p {
-  margin-top: 8px;
+  margin-bottom: 12px;
 }
 
-#about > p {
-  max-width: 42em;
-  font-weight: 600;
-}
-
-code {
-  font: 600 0.92em ui-monospace, Menlo, Consolas, monospace;
+#about code,
+#about span {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 52px;
+  margin-top: auto;
+  padding-inline: 20px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: #ffffff;
+  font: 600 1.05rem ui-monospace, Menlo, Consolas, monospace;
+  word-spacing: normal;
   white-space: nowrap;
+}
+
+#about code::before {
+  content: "$";
+  color: #ff9a7a;
+}
+
+#about span {
+  font-family: inherit;
+}
+
+#about svg {
+  fill: none;
+  stroke: #ff9a7a;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+footer {
+  margin-top: auto;
+  background: var(--band);
+  color: #ffe9e1;
+}
+
+#promise {
+  padding-block: 64px 40px;
+}
+
+#promise h2 {
+  max-width: 16em;
+  font-size: clamp(1.7rem, 3.6vw, 3rem);
+  text-wrap: balance;
+}
+
+#promise p {
+  margin-top: 14px;
+  font-size: 1.2rem;
+}
+
+#legal,
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 32px;
+}
+
+#legal {
+  padding-block: 20px;
+  font-size: 0.94rem;
+}
+
+footer a {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+footer a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+footer svg {
+  fill: currentColor;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -334,7 +407,7 @@ code {
 
 @media (max-width: 700px) {
   [data-view="home"] #stage,
-  #about ol {
+  #about {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -344,5 +417,19 @@ code {
 
   [data-view="home"] #actions .main {
     width: 100%;
+  }
+
+  #about li + li::before {
+    inset: -1px 22px auto;
+    border-top: 3px dotted var(--ink);
+    border-left: 0;
+  }
+
+  #about {
+    margin-bottom: 56px;
+  }
+
+  #promise {
+    padding-block: 44px 20px;
   }
 }
