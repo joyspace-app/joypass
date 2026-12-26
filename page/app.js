@@ -126,11 +126,15 @@ async function request(method, path, body) {
   return response.status === 204 ? true : response.json();
 }
 
+function mark(text, isChecked) {
+  const badge = document.createElement("span");
+  badge.className = isChecked ? "own" : "own plain";
+  badge.textContent = text;
+  return badge;
+}
+
 function ownMark() {
-  const mark = document.createElement("span");
-  mark.className = "own";
-  mark.textContent = "Your IP";
-  return mark;
+  return mark("Your IP", true);
 }
 
 function shortAddress(address, size) {
@@ -171,6 +175,7 @@ function copyable(source, term) {
 
 function show({ title, text = "", facts = [], warning = "", note = "", actions = [], view = "task" }) {
   screen += 1;
+  byId("bell").hidden ||= !session;
   document.body.dataset.view = view;
   byId("title").textContent = title;
   byId("text").textContent = text;
@@ -194,21 +199,14 @@ function show({ title, text = "", facts = [], warning = "", note = "", actions =
     }),
   );
   const buttons = actions.map(([label, action, isQuiet], index) => {
-    const isLink = typeof action === "string";
-    const button = document.createElement(isLink ? "a" : "button");
+    const button = document.createElement("button");
     if (typeof label === "string") {
       button.textContent = label;
-      button.className = isQuiet && isLink ? "quiet" : index === 0 && !isQuiet ? "main" : "";
+      button.className = index === 0 && !isQuiet ? "main" : "";
     } else {
       fillRow(button, label);
     }
-    if (isLink) {
-      button.href = action;
-      button.target = "_blank";
-      button.rel = "noopener noreferrer";
-    } else {
-      button.addEventListener("click", () => perform(action));
-    }
+    button.addEventListener("click", () => perform(action));
     return button;
   });
   byId("actions").replaceChildren(...buttons);
@@ -219,8 +217,12 @@ async function perform(action) {
   const buttons = [...byId("actions").children];
   buttons.forEach((button) => (button.disabled = true));
   byId("problem").hidden = true;
+  const own = screen;
   try {
     await action();
+    if (own === screen) {
+      buttons.forEach((button) => (button.disabled = false));
+    }
   } catch (error) {
     byId("problem").textContent = explain(error);
     byId("problem").hidden = false;
@@ -344,7 +346,7 @@ async function setup(secret) {
     const finish = (note) => async () => ready(identity, note);
     await offerAlerts({
       title: "Now turn on alerts",
-      text: "Your passkey works. Open Telegram and press Start, and every sign-in comes to your phone.",
+      text: "Your passkey works. Now get every sign-in on your phone, in the messenger you use.",
       on: finish("Alerts are on. "),
       off: finish("To turn on alerts later, open pass.joyspace.app. "),
     }).catch(finish(""));
@@ -392,12 +394,60 @@ async function setup(secret) {
   });
 }
 
-async function alertActions(state, mayMove = false) {
-  if (!state.can_connect_alerts || (state.alerts && !mayMove)) {
-    return [];
+function alertActions(state) {
+  return state.can_connect_alerts && !state.alerts ? [["Turn on alerts", openAlerts]] : [];
+}
+
+function showBell(state) {
+  byId("bell").hidden = !session || !state.alerts || !state.can_connect_alerts;
+}
+
+function channelRow({ channel, name, link }, connected) {
+  const isOn = connected.includes(channel);
+  const row = document.createElement("a");
+  const title = document.createElement("strong");
+  const hint = document.createElement("span");
+  row.className = "row";
+  row.href = link;
+  row.target = "_blank";
+  row.rel = "noopener noreferrer";
+  row.setAttribute("aria-label", isOn ? `Change ${name} chat` : `Connect ${name}`);
+  title.textContent = name;
+  hint.textContent = isOn ? "Change chat" : "Press Start in the bot";
+  row.append(title, hint, mark(isOn ? "On" : "Connect", isOn));
+  return row;
+}
+
+async function openAlerts() {
+  const dialog = byId("alerts");
+  let shown;
+  const refresh = async () => {
+    const state = await request("GET", "owner");
+    const { links } = await request("POST", "owner/alerts");
+    const text = JSON.stringify([state.alerts_channels, links]);
+    showBell(state);
+    if (text !== shown) {
+      byId("channels").replaceChildren(...links.map((one) => channelRow(one, state.alerts_channels)));
+      byId("alerts-note").hidden = !state.alerts;
+      shown = text;
+    }
+  };
+  const follow = () => setTimeout(async () => {
+    if (!dialog.open) {
+      return;
+    }
+    await refresh().catch(() => {});
+    if (session) {
+      follow();
+    } else {
+      dialog.close();
+    }
+  }, REFRESH);
+  await refresh();
+  if (!dialog.open) {
+    dialog.showModal();
+    follow();
   }
-  const { link } = await request("POST", "owner/alerts");
-  return [[state.alerts ? "Move alerts to another chat" : "Connect alerts in Telegram", link, state.alerts]];
 }
 
 function hasRequests(state) {
@@ -406,12 +456,12 @@ function hasRequests(state) {
 
 async function offerAlerts({ title, text, on, off, isReady = (state) => state.alerts }) {
   const state = await request("GET", "owner");
-  const actions = await alertActions(state);
-  if (actions.length === 0) {
+  showBell(state);
+  if (alertActions(state).length === 0) {
     await on();
     return;
   }
-  show({ title, text, actions: [...actions, ["Not now", off]] });
+  show({ title, text, actions: [["Choose a messenger", openAlerts], ["Not now", off]] });
   const own = screen;
   const end = Date.now() + LINK_LIFETIME;
   const wait = async () => {
@@ -423,6 +473,8 @@ async function offerAlerts({ title, text, on, off, isReady = (state) => state.al
       return;
     }
     if (now && isReady(now)) {
+      showBell(now);
+      byId("alerts").close();
       await on();
     } else if (Date.now() > end) {
       await offerAlerts({ title, text, on, off, isReady });
@@ -442,7 +494,7 @@ async function overview() {
   }
   await offerAlerts({
     title: "Turn on alerts",
-    text: "Open Telegram and press Start. Every sign-in then comes to your phone, and you do not need to remember this page.",
+    text: "Get every sign-in on your phone, in the messenger you use. Then you do not need to remember this page.",
     on: watch,
     off: watch,
     isReady,
@@ -544,10 +596,10 @@ async function watch() {
   let shown;
   const refresh = async () => {
     const state = await request("GET", "owner");
-    const text = JSON.stringify([state.alerts, state.new_servers, state.sign_ins.map((one) => one.id)]);
+    const text = JSON.stringify([state.alerts_channels, state.new_servers, state.sign_ins.map((one) => one.id)]);
     if (text !== shown) {
-      const alerts = await alertActions(state, true);
-      showSignIns(state, alerts);
+      showBell(state);
+      showSignIns(state, alertActions(state));
       shown = text;
     }
     const own = screen;
@@ -662,6 +714,12 @@ async function start(isStaying = false) {
   }
 }
 
+byId("bell").addEventListener("click", () => openAlerts().catch((error) => {
+  byId("problem").textContent = explain(error);
+  byId("problem").hidden = false;
+}));
+byId("alerts-close").addEventListener("click", () => byId("alerts").close());
+byId("alerts").addEventListener("click", (event) => event.target === byId("alerts") && byId("alerts").close());
 byId("copy").addEventListener("click", copyInstall);
 byId("close").addEventListener("click", () => showInstall(false));
 byId("install").addEventListener("click", (event) => event.target === byId("install") && showInstall(false));

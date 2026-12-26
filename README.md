@@ -28,7 +28,7 @@ Your SSH keys keep working.
 ssh you@your-server
 ```
 
-Connect as usual. The sign-in appears on [pass.joyspace.app](https://pass.joyspace.app), and in Telegram if you turned on alerts. Approve it with your passkey, and the session opens.
+Connect as usual. The sign-in appears on [pass.joyspace.app](https://pass.joyspace.app), and in Telegram or MAX if you turned on alerts. Approve it with your passkey, and the session opens.
 
 ## More servers
 

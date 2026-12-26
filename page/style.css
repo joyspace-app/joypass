@@ -47,7 +47,30 @@ header,
 }
 
 header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
   padding-block: 20px;
+}
+
+header #bell {
+  display: flex;
+  gap: 8px;
+  flex: none;
+  width: auto;
+  min-height: 44px;
+  padding: 8px 18px 8px 14px;
+  border-color: currentColor;
+  color: var(--on-ground);
+}
+
+#bell path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 header svg {
@@ -296,8 +319,7 @@ dd {
   left: auto;
 }
 
-button,
-#actions a {
+button {
   display: grid;
   place-items: center;
   width: 100%;
@@ -315,36 +337,63 @@ button,
   cursor: pointer;
 }
 
-#actions .row {
-  display: flex;
-  flex-wrap: wrap;
+#channels {
+  display: grid;
+  gap: 10px;
+}
+
+#actions .row,
+#channels .row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
+  justify-items: start;
   gap: 2px 6px;
+  width: 100%;
   padding: 14px;
+  border: 2px solid var(--line);
   border-radius: 20px;
+  color: var(--ink);
   font-weight: 500;
   text-align: left;
+  text-decoration: none;
 }
 
-#actions .row strong {
-  width: 100%;
+.row strong {
+  grid-column: 1;
+  overflow-wrap: anywhere;
 }
 
-#actions .row span {
+.row span {
+  grid-column: 1;
   font-size: 0.94rem;
 }
 
-#actions .row .own {
+.row .own {
+  grid-row: 1 / 3;
+  grid-column: 2;
   padding-right: 9px;
   padding-left: 27px;
   font-size: 0.8rem;
 }
 
-#actions .quiet {
-  border: 0;
-  font-weight: 500;
-  text-decoration: underline;
-  text-underline-offset: 4px;
+#actions .row strong {
+  grid-column: 1 / 3;
+}
+
+#actions .row .own {
+  grid-row: 2;
+}
+
+.row .plain {
+  padding-inline: 14px;
+  background: var(--action);
+  color: var(--on-action);
+}
+
+.plain::before,
+.plain::after {
+  display: none;
 }
 
 #actions .main,
