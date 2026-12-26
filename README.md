@@ -9,8 +9,8 @@ Sign in to your servers with your fingerprint, face, or screen lock. No SSH keys
 On the server. Tested on Debian 12 and Ubuntu 20.04, 24.04, and 26.04:
 
 ```sh
-curl -fLo joypass.deb "https://github.com/joyspace-app/joypass/releases/download/v0.1.0/joypass_$(dpkg --print-architecture).deb"
-sudo apt install ./joypass.deb
+curl -fLo joypass.deb "https://github.com/joyspace-app/joypass/releases/latest/download/joypass_$(dpkg --print-architecture).deb" &&
+sudo apt install ./joypass.deb &&
 sudo joypass
 ```
 
@@ -21,7 +21,7 @@ Your SSH keys keep working.
 ## Sign in
 
 ```sh
-ssh capybara@web-1
+ssh you@your-server
 ```
 
 Connect as usual. The sign-in appears on [pass.joyspace.app](https://pass.joyspace.app), and in Telegram if you turned on alerts. Approve it with your passkey, and the session opens.

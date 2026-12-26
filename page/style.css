@@ -119,6 +119,22 @@ main > :empty,
   font-weight: 600;
 }
 
+#command {
+  margin: 0;
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: #1a0d08;
+  color: #ffffff;
+  font: 600 0.94rem/1.6 ui-monospace, Menlo, Consolas, monospace;
+  word-spacing: normal;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+main:has(#command:not([hidden])) {
+  max-width: 640px;
+}
+
 dl {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -252,12 +268,18 @@ button:disabled {
 }
 
 [data-view="home"] #actions {
-  justify-items: start;
+  display: flex;
+  flex-wrap: wrap;
 }
 
-[data-view="home"] #actions .main {
+[data-view="home"] #actions button {
   width: auto;
   padding-inline: 32px;
+}
+
+[data-view="home"] #actions button:not(.main) {
+  border-color: currentColor;
+  color: inherit;
 }
 
 [data-view="home"] #pass {
@@ -312,6 +334,7 @@ h2 {
 }
 
 #about code,
+#about a,
 #about span {
   display: flex;
   align-items: center;
@@ -334,6 +357,21 @@ h2 {
 
 #about span {
   font-family: inherit;
+}
+
+#about a {
+  font-family: inherit;
+  text-decoration: none;
+}
+
+#about a::after {
+  content: "\2192";
+  color: #ff9a7a;
+}
+
+#about a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 #about svg {
@@ -415,7 +453,7 @@ footer svg {
     max-width: 330px;
   }
 
-  [data-view="home"] #actions .main {
+  [data-view="home"] #actions button {
     width: 100%;
   }
 

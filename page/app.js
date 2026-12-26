@@ -2,6 +2,9 @@ const SITE = "pass.joyspace.app";
 const API = "https://pass-api.joyspace.app/v1/";
 const REFRESH = 2000;
 const ALGORITHMS = [-49, -48, -7];
+const INSTALL = `curl -fLo joypass.deb "https://github.com/joyspace-app/joypass/releases/latest/download/joypass_$(dpkg --print-architecture).deb" &&
+sudo apt install ./joypass.deb &&
+sudo joypass`;
 const LINK_GONE = {
   title: "This link no longer works",
   text: "It has expired or was already used.",
@@ -90,12 +93,14 @@ async function request(method, path, body) {
   return response.status === 204 ? true : response.json();
 }
 
-function show({ title, text = "", facts = [], note = "", actions = [], view = "task" }) {
+function show({ title, text = "", facts = [], command = "", note = "", actions = [], view = "task" }) {
   screen += 1;
   document.body.dataset.view = view;
   byId("title").textContent = title;
   byId("text").textContent = text;
   byId("text").hidden = !text;
+  byId("command").textContent = command;
+  byId("command").hidden = !command;
   byId("note").textContent = note;
   byId("note").hidden = !note;
   byId("problem").hidden = true;
@@ -428,9 +433,33 @@ function showSignIns(state, alerts) {
   });
 }
 
+function install(label = "Copy command") {
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(INSTALL);
+    } catch {
+      throw new Error("Your browser did not allow copying. Select the command and copy it.");
+    }
+    install("Copied");
+  };
+  show({
+    title: "Install JoyPass",
+    text: "Run this on your server, not on your computer. It works on Debian and Ubuntu.",
+    command: INSTALL,
+    note: "It asks before it changes SSH, then shows a link to create your passkey. Your SSH keys keep working.",
+    actions: [[label, copy]],
+  });
+  scrollTo(0, 0);
+}
+
 async function start() {
   if (window.top !== window.self) {
     show({ title: "Open this page directly", text: "JoyPass does not work inside another website." });
+    return;
+  }
+  const link = location.hash.slice(1);
+  if (link === "install") {
+    install();
     return;
   }
   if (!window.PublicKeyCredential) {
@@ -440,7 +469,6 @@ async function start() {
     });
     return;
   }
-  const link = location.hash.slice(1);
   try {
     await loadCore();
     if (/^[0-9a-f]{64}$/.test(link)) {
@@ -456,7 +484,10 @@ async function start() {
         view: "home",
         title: "Open your servers with a passkey",
         text: "No SSH keys to copy, no passwords to remember. One passkey works for all your servers.",
-        actions: [["See my sign-ins", open]],
+        actions: [
+          ["Install on a server", () => (location.hash = "install")],
+          ["See my sign-ins", open],
+        ],
       });
     }
   } catch (error) {
