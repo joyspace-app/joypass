@@ -316,9 +316,17 @@ button:disabled {
 }
 
 [data-view="task"] #pass,
+[data-view="task"] #clip,
 [data-view="task"] #about,
 [data-view="task"] #promise {
   display: none;
+}
+
+#clip {
+  display: block;
+  width: min(960px, 100% - 2 * max(5vw, 20px));
+  height: auto;
+  margin: 0 auto 56px;
 }
 
 #about {

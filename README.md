@@ -2,6 +2,10 @@
   <a href="https://pass.joyspace.app"><img src=".github/banner.svg" alt="JoyPass: open your servers with a passkey" width="100%"></a>
 </p>
 
+<p align="center">
+  <img src="page/how-it-works.svg" alt="Connect a server once with a passkey, then sign in with ssh and approve it on the phone" width="100%">
+</p>
+
 Sign in to your servers with your fingerprint, face, or screen lock. No SSH keys to copy, no passwords to remember, and nothing to install or configure on your computer.
 
 ## Install
