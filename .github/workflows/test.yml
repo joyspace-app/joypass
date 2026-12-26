@@ -34,3 +34,16 @@ jobs:
           persist-credentials: false
       - run: docker compose --progress quiet --profile build build
       - run: docker compose --profile build up --exit-code-from check --attach check check
+
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ["debian:12", "ubuntu:20.04", "ubuntu:24.04", "ubuntu:26.04"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: sh tests/package/run.sh "${{ matrix.system }}"

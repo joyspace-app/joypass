@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ]; then
+  tool=/usr/libexec/joypass/joypass-setup
+  if "$tool" installed || "$tool" unfinished; then
+    /usr/sbin/joypass remove --yes
+  fi
+fi

@@ -1,0 +1,38 @@
+#!/bin/sh
+set -eu
+root=$(mktemp -d)
+target=/src/target/release
+libraries=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
+architecture=$(dpkg --print-architecture)
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' /src/Cargo.toml | head -1)
+
+chmod 0755 "$root"
+install -Dm 0644 "$target/libpam_joypass.so" "$root/usr/lib/$libraries/security/pam_joypass.so"
+install -Dm 0755 "$target/joypass-agent" "$root/usr/libexec/joypass/joypass-agent"
+install -Dm 0755 "$target/joypass-setup" "$root/usr/libexec/joypass/joypass-setup"
+install -Dm 0755 /src/package/joypass "$root/usr/sbin/joypass"
+install -Dm 0644 /src/package/joypass-agent.service "$root/usr/lib/systemd/system/joypass-agent.service"
+install -Dm 0644 /src/package/service "$root/usr/share/joypass/service"
+install -Dm 0644 /src/LICENSE "$root/usr/share/doc/joypass/copyright"
+strip --strip-unneeded "$root/usr/lib/$libraries/security/pam_joypass.so" "$root"/usr/libexec/joypass/*
+
+mkdir "$root/DEBIAN"
+for script in postinst prerm postrm; do install -m 0755 "/src/package/debian/$script" "$root/DEBIAN/$script"; done
+cat > "$root/DEBIAN/control" <<TEXT
+Package: joypass
+Version: $version
+Architecture: $architecture
+Maintainer: JoyPass <35196630+taradaidv@users.noreply.github.com>
+Homepage: https://pass.joyspace.app
+Section: admin
+Priority: optional
+Installed-Size: $(du -sk "$root/usr" | cut -f1)
+Depends: libc6 (>= 2.31), libpam0g, openssh-server, systemd, util-linux, ca-certificates
+Description: Sign in to this server with a passkey
+ JoyPass asks for your fingerprint, face, or screen lock when you sign in
+ over SSH. This server checks every passkey itself.
+ .
+ Installing the package does not change SSH. Run "sudo joypass" to set it up.
+TEXT
+mkdir -p /package
+dpkg-deb --build "$root" /package/joypass.deb > /dev/null

@@ -1,26 +1,74 @@
-# JoyPass
+<p align="center">
+  <a href="https://pass.joyspace.app"><img src=".github/banner.svg" alt="JoyPass: open your servers with a passkey" width="100%"></a>
+</p>
 
-Sign in to your servers over SSH with a passkey: your fingerprint, face, or screen lock.
+Sign in to your servers with your fingerprint, face, or screen lock. No SSH keys to copy, no passwords to remember, and nothing to install or configure on your computer.
 
-You run plain `ssh`. Your phone or browser asks you to approve the sign-in. No SSH key, certificate, or password on your computer, and nothing to install or configure there.
+## Install
 
-**Status: in development. There is no release yet, and no independent security review. Do not use it on a server you cannot reach another way.**
+On the server. Tested on Debian 12 and Ubuntu 20.04, 24.04, and 26.04:
 
-## How it works
+```sh
+curl -fLo joypass.deb "https://github.com/joyspace-app/joypass/releases/download/v0.1.0/joypass_$(dpkg --print-architecture).deb"
+sudo apt install ./joypass.deb
+sudo joypass
+```
 
-1. You run `ssh capybara@server`. JoyPass on the server holds the connection.
-2. You choose Continue in a messenger, or open pass.joyspace.app and choose the sign-in.
-3. You use your passkey. The server itself checks the signature and opens the shell.
+The last command shows what will change and asks before it touches SSH. Then it shows a link: open it, create a passkey, and choose who can sign in.
 
-The JoyPass service only carries messages. It cannot approve a sign-in, because the server checks a signature over the server, the user, the address, and a one-time value.
+Your SSH keys keep working.
 
-Your SSH keys keep working, and they do not depend on the JoyPass service.
+## Sign in
 
-## Post-quantum passkeys
+```sh
+ssh capybara@web-1
+```
 
-JoyPass accepts ES256, ML-DSA-44, and ML-DSA-65 passkeys. It asks for ML-DSA first; most devices still create ES256.
+Connect as usual. The sign-in appears on [pass.joyspace.app](https://pass.joyspace.app), and in Telegram if you turned on alerts. Approve it with your passkey, and the session opens.
 
-## What is here
+## More servers
+
+After setup, JoyPass prints one command for your other servers. It asks no questions, so it also works in Ansible or cloud-init:
+
+```sh
+sudo joypass --owner JOYPASS_ID --users capybara --yes
+```
+
+| Command | What it does |
+|---|---|
+| `sudo joypass --dry-run` | Shows the changes and changes nothing |
+| `sudo joypass remove` | Brings the previous SSH settings back |
+| `sudo apt remove joypass` | Does the same and removes the package |
+
+## Why it is safe
+
+- **Your server decides.** It checks every passkey signature itself. The JoyPass service only delivers the request and cannot approve it.
+- **Each approval is for one sign-in.** The signature covers the server, the user, the address, and a one-time value, so it cannot be used again.
+- **There is no secret to steal from your computer.** The passkey stays in your phone, computer, or password manager.
+- **It does not lock you out.** SSH keys work even when the JoyPass service is down.
+- **It is ready for post-quantum passkeys.** JoyPass accepts ML-DSA-44, ML-DSA-65, and ES256.
+
+Found a problem? See [SECURITY.md](SECURITY.md).
+
+## Development
+
+You need Docker.
+
+```sh
+docker compose run --rm --build test
+sh tests/package/run.sh debian:12
+docker build --target package --output . .
+```
+
+The first command runs the unit tests, the second one installs and removes the package on a real system, and the third one builds `joypass.deb`. Tests with real `sshd` are in `tests/sign-in` and `tests/setup`:
+
+```sh
+docker compose --profile build build
+docker compose --profile build up --exit-code-from check --attach check check
+```
+
+<details>
+<summary>What is in each folder</summary>
 
 | Folder | What it is |
 |---|---|
@@ -37,24 +85,8 @@ JoyPass accepts ES256, ML-DSA-44, and ML-DSA-65 passkeys. It asks for ML-DSA fir
 
 The code of the hosted JoyPass service is not in this repository.
 
-## Tests
-
-You need Docker.
-
-```sh
-docker compose run --rm --build test
-```
-
-Sign-in and setup on Ubuntu 20.04, 24.04, 26.04, Debian 12, and Rocky Linux 9. Run it in `tests/sign-in` or `tests/setup`:
-
-```sh
-docker compose --profile build build
-docker compose --profile build up --exit-code-from check --attach check check
-docker compose down -v
-```
+</details>
 
 ## License
 
-[Apache 2.0](LICENSE)
-
-The test vectors in `crates/core/tests/w3c.rs` come from the W3C Web Authentication specification.
+[Apache 2.0](LICENSE). The test vectors in `crates/core/tests/w3c.rs` come from the W3C Web Authentication specification.

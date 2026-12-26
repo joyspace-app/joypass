@@ -13,6 +13,15 @@ RUN cargo fetch --locked
 FROM source AS build
 RUN cargo build --release --offline --locked
 
+FROM build AS package-build
+RUN apt-get install -y -qq dpkg-dev >/dev/null && sh package/debian/build
+
+FROM scratch AS package
+COPY --from=package-build /package/joypass.deb /
+
+FROM scratch AS package-test
+COPY --from=build /src/target/release/joypass-stand /
+
 FROM source AS page
 RUN cargo build --profile page --offline --locked --target wasm32-unknown-unknown -p joypass-page
 RUN mkdir /page && cp page/* /page/ && cp target/wasm32-unknown-unknown/page/joypass_page.wasm /page/joypass.wasm
