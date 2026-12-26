@@ -93,22 +93,29 @@ async function request(method, path, body) {
   return response.status === 204 ? true : response.json();
 }
 
-function show({ title, text = "", facts = [], note = "", actions = [], view = "task" }) {
+function show({ title, text = "", facts = [], warning = "", note = "", actions = [], view = "task" }) {
   screen += 1;
   document.body.dataset.view = view;
   byId("title").textContent = title;
   byId("text").textContent = text;
   byId("text").hidden = !text;
+  byId("warning-text").textContent = warning;
+  byId("warning").hidden = !warning;
   byId("note").textContent = note;
   byId("note").hidden = !note;
   byId("problem").hidden = true;
   byId("facts").hidden = facts.length === 0;
   byId("facts").replaceChildren(
-    ...facts.flatMap(([name, value]) => {
+    ...facts.flatMap(([name, value, mark]) => {
       const term = document.createElement("dt");
       const detail = document.createElement("dd");
       term.textContent = name;
       detail.textContent = value;
+      if (mark) {
+        const sign = document.createElement("span");
+        sign.textContent = mark;
+        detail.append(" ", sign);
+      }
       return [term, detail];
     }),
   );
@@ -389,6 +396,15 @@ function offerSecond(identity, finish) {
   });
 }
 
+function compareAddresses(source, own) {
+  const isV6 = (address) => address.includes(":");
+  if (!own || isV6(source) !== isV6(own)) {
+    return "unknown";
+  }
+  const network = (address) => (isV6(address) ? address.split(":").slice(0, 4).join(":") : address);
+  return network(source) === network(own) ? "same" : "different";
+}
+
 async function signIn(id) {
   const back = session ? [["Back to sign-ins", watch]] : [];
   const found = await request("GET", `sign-in/${id}`);
@@ -396,9 +412,10 @@ async function signIn(id) {
     show({ ...LINK_GONE, actions: back });
     return;
   }
-  const { message, identities } = found;
+  const { message, identities, address } = found;
   const details = ask("read_sign_in", { id, message });
   const facts = [["Server", details.server], ["User", details.user], ["From", details.source]];
+  const match = compareAddresses(details.source, address);
 
   const approve = async () => {
     const allowed = identities.flatMap((identity) => identity.credentials.map((item) => item.credential));
@@ -429,8 +446,8 @@ async function signIn(id) {
 
   show({
     title: "Did you just start this sign-in?",
-    facts,
-    note: "If not, cancel it. Someone else may be trying to get in.",
+    facts: match === "same" ? [...facts.slice(0, 2), ["From", details.source, "Your IP"]] : facts,
+    warning: match === "different" ? `Yours is ${address}` : "",
     actions: [["Yes, use passkey", approve, true], ["No, cancel", cancel], ...back],
   });
   const [button] = byId("actions").children;

@@ -184,6 +184,65 @@ dd {
   letter-spacing: -0.025em;
 }
 
+#facts dd span {
+  position: relative;
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 12px 2px 30px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  font-size: 0.88rem;
+  line-height: 24px;
+  white-space: nowrap;
+}
+
+#facts dd span::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 6px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+#facts dd span::after {
+  content: "";
+  position: absolute;
+  top: 9px;
+  left: 12px;
+  width: 4px;
+  height: 7px;
+  border: solid #ffffff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+#warning {
+  position: relative;
+  padding: 14px 18px 14px 58px;
+  overflow-wrap: anywhere;
+  border-radius: 12px;
+  background: var(--ink);
+  color: #ffffff;
+}
+
+#warning::before {
+  content: "!";
+  position: absolute;
+  top: 16px;
+  left: 18px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #ff9a7a;
+  color: var(--ink);
+  font-weight: 700;
+}
+
 #actions {
   display: grid;
   gap: 10px;
