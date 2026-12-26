@@ -1,10 +1,10 @@
 const SITE = "pass.joyspace.app";
 const API = "https://pass-api.joyspace.app/v1/";
 const REFRESH = 2000;
+const PAUSE = 1000;
+const LINK_LIFETIME = 600000;
 const ALGORITHMS = [-49, -48, -7];
-const INSTALL = `curl -fLo joypass.deb "https://github.com/joyspace-app/joypass/releases/latest/download/joypass_$(dpkg --print-architecture).deb" &&
-sudo apt install ./joypass.deb &&
-sudo joypass`;
+const ALERTS = "Alerts are off. Connect them once to get every sign-in on your phone.";
 const LINK_GONE = {
   title: "This link no longer works",
   text: "It has expired or was already used.",
@@ -93,14 +93,12 @@ async function request(method, path, body) {
   return response.status === 204 ? true : response.json();
 }
 
-function show({ title, text = "", facts = [], command = "", note = "", actions = [], view = "task" }) {
+function show({ title, text = "", facts = [], note = "", actions = [], view = "task" }) {
   screen += 1;
   document.body.dataset.view = view;
   byId("title").textContent = title;
   byId("text").textContent = text;
   byId("text").hidden = !text;
-  byId("command").textContent = command;
-  byId("command").hidden = !command;
   byId("note").textContent = note;
   byId("note").hidden = !note;
   byId("problem").hidden = true;
@@ -251,16 +249,21 @@ async function setup(secret) {
   };
 
   const connected = async (identity) => {
-    const state = await request("GET", "owner");
-    const actions = await alertActions(state);
+    const finish = (note) => async () => ready(identity, note);
+    await offerAlerts({
+      title: "Now turn on alerts",
+      text: "Your passkey works. Open Telegram and press Start, and every sign-in comes to your phone.",
+      on: finish("Alerts are on. "),
+      off: finish("To turn on alerts later, open pass.joyspace.app. "),
+    }).catch(finish(""));
+  };
+
+  const ready = (identity, note) => {
     show({
       title: "Passkey confirmed",
       text: "Go back to your terminal to finish the setup.",
       facts: [["Server", server.server_name], ["JoyPass ID", identity.id]],
-      note: actions.length === 0
-        ? "The terminal must show the same JoyPass ID."
-        : "The terminal must show the same JoyPass ID. Connect alerts to see each sign-in on your phone.",
-      actions,
+      note: `${note}The terminal must show the same JoyPass ID.`,
     });
   };
 
@@ -303,6 +306,55 @@ async function alertActions(state, mayMove = false) {
   }
   const { link } = await request("POST", "owner/alerts");
   return [[state.alerts ? "Move alerts to another chat" : "Connect alerts in Telegram", link, state.alerts]];
+}
+
+function hasRequests(state) {
+  return state.new_servers.length > 0 || state.sign_ins.length > 0;
+}
+
+async function offerAlerts({ title, text, on, off, isReady = (state) => state.alerts }) {
+  const state = await request("GET", "owner");
+  const actions = await alertActions(state);
+  if (actions.length === 0) {
+    await on();
+    return;
+  }
+  show({ title, text, actions: [...actions, ["Not now", off]] });
+  const own = screen;
+  const end = Date.now() + LINK_LIFETIME;
+  const wait = async () => {
+    if (own !== screen || !session) {
+      return;
+    }
+    const now = await request("GET", "owner").catch(() => null);
+    if (own !== screen) {
+      return;
+    }
+    if (now && isReady(now)) {
+      await on();
+    } else if (Date.now() > end) {
+      await offerAlerts({ title, text, on, off, isReady });
+    } else {
+      setTimeout(() => wait().catch(() => {}), REFRESH);
+    }
+  };
+  setTimeout(() => wait().catch(() => {}), REFRESH);
+}
+
+async function overview() {
+  const state = await request("GET", "owner");
+  const isReady = (one) => one.alerts || hasRequests(one);
+  if (isReady(state)) {
+    await watch();
+    return;
+  }
+  await offerAlerts({
+    title: "Turn on alerts",
+    text: "Open Telegram and press Start. Every sign-in then comes to your phone, and you do not need to remember this page.",
+    on: watch,
+    off: watch,
+    isReady,
+  });
 }
 
 function offerSecond(identity, finish) {
@@ -361,7 +413,13 @@ async function signIn(id) {
       show({ ...LINK_GONE, actions: back });
       return;
     }
-    show({ title: "Approved", text: "Your terminal opens in a few seconds.", facts, actions: back });
+    const approved = { title: "Approved", text: "Your terminal opens in a few seconds.", facts };
+    show({ ...approved, actions: back });
+    const own = screen;
+    const alerts = session ? await request("GET", "owner").then(alertActions).catch(() => []) : [];
+    if (alerts.length > 0 && own === screen) {
+      show({ ...approved, note: ALERTS, actions: [...alerts, ...back] });
+    }
   };
 
   const cancel = async () => {
@@ -370,11 +428,14 @@ async function signIn(id) {
   };
 
   show({
-    title: "Approve this sign-in?",
+    title: "Did you just start this sign-in?",
     facts,
-    note: "Approve only if you just started it.",
-    actions: [["Approve with passkey", approve], ["Cancel", cancel], ...back],
+    note: "If not, cancel it. Someone else may be trying to get in.",
+    actions: [["Yes, use passkey", approve, true], ["No, cancel", cancel], ...back],
   });
+  const [button] = byId("actions").children;
+  button.disabled = true;
+  setTimeout(() => (button.disabled = false), PAUSE);
 }
 
 async function watch() {
@@ -406,11 +467,11 @@ function showSignIns(state, alerts) {
     for (const { name } of servers) {
       await request("POST", `owner/servers/${name}`, { allow });
     }
-    await watch();
+    await overview();
   };
   const signIns = state.sign_ins.map(({ id, message }) => {
     const { server, user, source } = ask("read_sign_in", { id, message });
-    return [`${user} on ${server}, from ${source}`, () => signIn(id)];
+    return [`${user} on ${server}, from ${source}`, () => signIn(id), true];
   });
   const servers = state.new_servers;
   if (servers.length > 0) {
@@ -429,27 +490,29 @@ function showSignIns(state, alerts) {
     text: signIns.length === 0
       ? "Connect to a server from your terminal. The sign-in appears here."
       : "Choose the sign-in you just started.",
+    note: alerts.length > 0 && !state.alerts ? ALERTS : "",
     actions: [...signIns, ...alerts],
   });
 }
 
-function install(label = "Copy command") {
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(INSTALL);
-    } catch {
-      throw new Error("Your browser did not allow copying. Select the command and copy it.");
-    }
-    install("Copied");
-  };
-  show({
-    title: "Install JoyPass",
-    text: "Run this on your server, not on your computer. It works on Debian and Ubuntu.",
-    command: INSTALL,
-    note: "It asks before it changes SSH, then shows a link to create your passkey. Your SSH keys keep working.",
-    actions: [[label, copy]],
-  });
-  scrollTo(0, 0);
+function showInstall(isOpen) {
+  const dialog = byId("install");
+  if (!isOpen) {
+    dialog.close();
+  } else if (!dialog.open) {
+    byId("copy").textContent = "Copy command";
+    dialog.showModal();
+  }
+}
+
+async function copyInstall() {
+  try {
+    await navigator.clipboard.writeText(byId("command").textContent);
+    byId("copy").textContent = "Copied";
+  } catch {
+    getSelection().selectAllChildren(byId("command"));
+    byId("copy").textContent = "Select and copy the command";
+  }
 }
 
 async function start() {
@@ -458,10 +521,7 @@ async function start() {
     return;
   }
   const link = location.hash.slice(1);
-  if (link === "install") {
-    install();
-    return;
-  }
+  showInstall(link === "install");
   if (!window.PublicKeyCredential) {
     show({
       title: "Open this page in your browser",
@@ -478,7 +538,7 @@ async function start() {
     } else {
       const open = async () => {
         await openIdentity();
-        await watch();
+        await overview();
       };
       show({
         view: "home",
@@ -495,5 +555,13 @@ async function start() {
   }
 }
 
+byId("copy").addEventListener("click", copyInstall);
+byId("close").addEventListener("click", () => showInstall(false));
+byId("install").addEventListener("click", (event) => event.target === byId("install") && showInstall(false));
+byId("install").addEventListener("close", () => {
+  if (location.hash === "#install") {
+    history.replaceState(null, "", "/");
+  }
+});
 window.addEventListener("hashchange", start);
 start();

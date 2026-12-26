@@ -131,8 +131,32 @@ main > :empty,
   overflow-wrap: anywhere;
 }
 
-main:has(#command:not([hidden])) {
-  max-width: 640px;
+dialog {
+  width: min(640px, calc(100vw - 32px));
+  max-width: none;
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+dialog::backdrop {
+  background: rgb(26 13 8 / 72%);
+}
+
+dialog > div {
+  display: grid;
+  gap: 16px;
+  padding: 30px 28px 28px;
+}
+
+dialog h2 {
+  font-size: 1.75rem;
+}
+
+dialog :focus-visible {
+  outline-color: var(--ink);
 }
 
 dl {
@@ -208,7 +232,8 @@ button,
   cursor: pointer;
 }
 
-#actions .main {
+#actions .main,
+#copy {
   background: var(--action);
   color: var(--on-action);
 }

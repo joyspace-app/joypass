@@ -23,7 +23,6 @@
 <h1 id="title" tabindex="-1">Loading...</h1>
 <p id="text"></p>
 <dl id="facts" hidden></dl>
-<pre id="command" tabindex="0" hidden></pre>
 <p id="note" hidden></p>
 <p id="problem" role="alert" hidden></p>
 <div id="actions"></div>
@@ -48,6 +47,18 @@
 </nav>
 </div>
 </footer>
+<dialog id="install" aria-labelledby="install-title">
+<div>
+<h2 id="install-title">Install JoyPass</h2>
+<p>Run this on your server, not on your computer. It works on Debian and Ubuntu.</p>
+<pre id="command">curl -fLo joypass.deb "https://github.com/joyspace-app/joypass/releases/latest/download/joypass_$(dpkg --print-architecture).deb" &amp;&amp;
+sudo apt install ./joypass.deb &amp;&amp;
+sudo joypass</pre>
+<p>It asks before it changes SSH, then shows a link to create your passkey. Your SSH keys keep working.</p>
+<button id="copy" autofocus>Copy command</button>
+<button id="close">Close</button>
+</div>
+</dialog>
 <noscript>JoyPass needs JavaScript to use your passkey.</noscript>
 </body>
 </html>
