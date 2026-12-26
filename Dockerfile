@@ -25,6 +25,10 @@ COPY --from=build /src/target/release/joypass-stand /
 FROM source AS page
 RUN cargo build --profile page --offline --locked --target wasm32-unknown-unknown -p joypass-page
 RUN mkdir /page && cp page/* /page/ && cp target/wasm32-unknown-unknown/page/joypass_page.wasm /page/joypass.wasm
+RUN cd /page && version=$(cat * | sha256sum | cut -c1-12) \
+  && sed -i "s#\"/joypass.wasm\"#\"/joypass.wasm?v=$version\"#" app.js \
+  && sed -i -E "s#(href|src)=\"/([a-z0-9-]+\.(js|css|svg))\"#\1=\"/\2?v=$version\"#g" index.html \
+  && grep -q "wasm?v=$version" app.js && grep -q "app.js?v=$version" index.html && grep -q "style.css?v=$version" index.html
 
 FROM source AS test
 CMD ["sh", "-c", "cargo fmt --check && cargo clippy --offline --locked --all-targets -- -D warnings && cargo test --offline --locked"]

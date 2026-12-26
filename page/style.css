@@ -326,7 +326,7 @@ button:disabled {
   display: block;
   width: min(960px, 100% - 2 * max(5vw, 20px));
   height: auto;
-  margin: 0 auto 56px;
+  margin: 0 auto 72px;
 }
 
 #about {
