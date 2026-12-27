@@ -136,8 +136,9 @@ command -v systemctl > /dev/null || stop 'JoyPass needs systemd on this server.'
 mkdir -p /run/sshd && chmod 0755 /run/sshd
 exec 9> /run/joypass.lock
 flock -n 9 || stop 'Another JoyPass setup is running.'
+trap '' HUP INT TERM
 work=$(mktemp -d /run/joypass-setup.XXXXXX) || exit 1
-trap 'rm -rf "$work"' EXIT
+trap 'trap "" HUP INT TERM; rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 
 case ${1-} in
