@@ -8,6 +8,7 @@ const PAUSE = 1000;
 const RESULT_CHECKS = 20;
 const LINK_LIFETIME = 600000;
 const ALGORITHMS = [-49, -48, -7];
+const NAME = /^[!-~](?:[ -~]{0,62}[!-~])?$/;
 const ALERTS = "Alerts are off. Connect them once to get every sign-in on your phone.";
 const LINK_GONE = {
   title: "This link no longer works",
@@ -21,6 +22,7 @@ let core;
 let session = null;
 let own = null;
 let screen = 0;
+let renaming = Promise.resolve();
 
 function hasUsedPasskey() {
   try {
@@ -197,7 +199,7 @@ function copyable(source, term) {
   return address;
 }
 
-function show({ title, text = "", facts = [], warning = "", note = "", actions = [], view = "task" }) {
+function show({ title, text = "", steps = [], facts = [], warning = "", note = "", actions = [], view = "task" }) {
   screen += 1;
   delete document.documentElement.dataset.link;
   byId("bell").hidden ||= !session;
@@ -206,6 +208,14 @@ function show({ title, text = "", facts = [], warning = "", note = "", actions =
   byId("title").textContent = title;
   byId("text").textContent = text;
   byId("text").hidden = !text;
+  byId("steps").hidden = steps.length === 0;
+  byId("steps").replaceChildren(
+    ...steps.map((step) => {
+      const line = document.createElement("li");
+      line.textContent = step;
+      return line;
+    }),
+  );
   byId("warning-text").textContent = warning;
   byId("warning").hidden = !warning;
   byId("note").textContent = note;
@@ -341,10 +351,14 @@ function passkeyOf(identity, credential) {
   return found.passkey;
 }
 
+function isName(name) {
+  return typeof name === "string" && NAME.test(name);
+}
+
 function passkeysOf(identity) {
   return ask("list_passkeys", { identity }).map((one, index) => {
     const known = identity.credentials.find((item) => item.passkey === one.passkey);
-    return { ...one, credential: known?.credential, name: known?.name || `Passkey ${index + 1}` };
+    return { ...one, credential: known?.credential, name: isName(known?.name) ? known.name : `Passkey ${index + 1}` };
   });
 }
 
@@ -446,6 +460,7 @@ async function setup(secret) {
         title: "Add a second passkey",
         text: "This passkey is only on this device. Add a second one now, so you can still sign in if you lose it.",
         note: "Choose another device or a security key.",
+        before: ["Finish the setup in your terminal", "Sign in to the server with your first passkey"],
         back: ["Later", () => connected(identity)],
         next: ["Continue", () => connected(identity)],
       });
@@ -594,7 +609,7 @@ async function overview() {
   });
 }
 
-function addPasskey({ title, text, note, back, next }) {
+function addPasskey({ title, text, note, before, back, next }) {
   const { identity } = own;
   const { credentials } = activeOf(identity);
 
@@ -611,9 +626,15 @@ function addPasskey({ title, text, note, back, next }) {
     await changePasskeys(identity, { add: passkey }, credentials, [{ credential, passkey, name }]);
     const added = passkeysOf(own.identity).find((one) => one.passkey === passkey);
     show({
-      title: "Passkey added",
-      text: "Your servers do not accept it yet. On each server, sign in with your old passkey, then run sudo joypass. It shows this code.",
-      facts: [["Passkey", name], ["Code", added.short]],
+      title: "Allow it on each server",
+      text: "Each server keeps its own list of passkeys and does not accept this one yet.",
+      steps: [
+        ...before,
+        "Run: sudo joypass",
+        "If it shows the same code as below, confirm it",
+        "If you use JoyPass on other servers, run the command it prints on each of them",
+      ],
+      facts: [["Code", added.short], ["Passkey", name]],
       actions: [next],
     });
   };
@@ -622,6 +643,7 @@ function addPasskey({ title, text, note, back, next }) {
 }
 
 async function myPasskeys() {
+  await renaming;
   const identity = await request("GET", `credentials/${own.credential}`);
   if (identity?.id !== own.identity.id) {
     throw new Error("JoyPass is not available right now. Try again.");
@@ -638,6 +660,7 @@ async function myPasskeys() {
     title: "Add a passkey",
     text: "Create it on another device, so you can still sign in if you lose this one.",
     note: "Choose another device or a security key.",
+    before: ["Sign in to a server with your old passkey"],
     back: ["Back", myPasskeys],
     next: ["My passkeys", myPasskeys],
   });
@@ -652,10 +675,112 @@ async function myPasskeys() {
   });
 }
 
+function pencil() {
+  const space = "http://www.w3.org/2000/svg";
+  const image = document.createElementNS(space, "svg");
+  const path = document.createElementNS(space, "path");
+  image.setAttribute("viewBox", "0 0 24 24");
+  image.setAttribute("aria-hidden", "true");
+  path.setAttribute("d", "M4 20l1-5L16 4l4 4L9 19zM13.5 6.5l4 4");
+  image.append(path);
+  return image;
+}
+
+function editableName(passkey) {
+  const opened = screen;
+  const title = byId("title");
+  const problem = byId("problem");
+
+  const rest = () => {
+    const button = document.createElement("button");
+    button.className = "name";
+    button.title = "Rename";
+    button.setAttribute("aria-label", `${passkey.name}, rename`);
+    button.append(passkey.name, pencil());
+    button.addEventListener("click", edit);
+    title.replaceChildren(button);
+  };
+
+  const edit = () => {
+    const input = document.createElement("input");
+    let isBusy = false;
+    input.className = "name";
+    input.maxLength = 64;
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.value = passkey.name;
+    input.setAttribute("aria-label", "Passkey name");
+
+    const check = () => {
+      const name = input.value.trim();
+      const isGood = !name || isName(name);
+      problem.textContent = "Use English letters, digits, and symbols.";
+      problem.hidden = isGood;
+      return isGood;
+    };
+
+    const close = (hasFocus) => {
+      isBusy = true;
+      problem.hidden = true;
+      rest();
+      if (hasFocus) {
+        title.focus({ preventScroll: true });
+      }
+    };
+
+    const save = async (hasFocus) => {
+      const name = input.value.trim();
+      if (isBusy || !check()) {
+        return;
+      }
+      if (!name || name === passkey.name) {
+        close(hasFocus);
+        return;
+      }
+      isBusy = true;
+      input.readOnly = true;
+      try {
+        if (!(await request("POST", "owner/name", { credential: passkey.credential, name }))) {
+          throw new Error("JoyPass is not available right now. Try again.");
+        }
+        passkey.name = name;
+        if (opened === screen) {
+          close(hasFocus);
+        }
+      } catch (error) {
+        if (opened === screen) {
+          problem.textContent = explain(error);
+          problem.hidden = false;
+          input.readOnly = false;
+          isBusy = false;
+        }
+      }
+    };
+
+    input.addEventListener("input", check);
+    input.addEventListener("blur", () => (renaming = isBusy ? renaming : save(false)));
+    input.addEventListener("keydown", (event) => {
+      if (event.isComposing) {
+        return;
+      }
+      if (event.key === "Enter") {
+        event.preventDefault();
+        renaming = isBusy ? renaming : save(true);
+      } else if (event.key === "Escape" && !isBusy) {
+        close(true);
+      }
+    });
+    title.replaceChildren(input);
+    input.focus();
+    input.select();
+  };
+
+  rest();
+}
+
 function onePasskey(passkey, active) {
   const others = active.filter((one) => one !== passkey).map((one) => one.credential).filter(Boolean);
   const isUsed = passkey.credential === own.credential;
-  const facts = [["Code", passkey.short], ["Full code", passkey.code]];
 
   const remove = async () => {
     await changePasskeys(own.identity, { remove: passkey.passkey }, others);
@@ -677,10 +802,12 @@ function onePasskey(passkey, active) {
   show({
     title: passkey.name,
     text: isUsed ? "You opened this page with this passkey. To remove it, open the page with another one." : "",
-    facts,
-    note: "Use the full code with sudo joypass --passkey.",
+    facts: [["Code", passkey.short]],
     actions: [...(isUsed ? [] : [["Remove", askRemoval, true]]), ["Back", myPasskeys]],
   });
+  if (passkey.credential) {
+    editableName(passkey);
+  }
 }
 
 function compareAddresses(source, own) {

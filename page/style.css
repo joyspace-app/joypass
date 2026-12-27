@@ -164,6 +164,52 @@ main > :empty,
   color: var(--quiet);
 }
 
+#steps {
+  display: grid;
+  gap: 6px;
+  padding-left: 1.4em;
+}
+
+#title .name {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+#title button.name:hover {
+  text-decoration: none;
+}
+
+#title button.name:focus-visible {
+  outline: none;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+#title input.name {
+  border-bottom-color: var(--line);
+  outline: none;
+}
+
+.name svg {
+  width: 20px;
+  height: 20px;
+  margin-left: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
 #problem {
   padding-left: 14px;
   border-left: 5px solid;

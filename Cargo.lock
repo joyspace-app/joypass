@@ -408,7 +408,7 @@ dependencies = [
 
 [[package]]
 name = "joypass-agent"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "joypass-client",
  "joypass-core",
@@ -420,7 +420,7 @@ dependencies = [
 
 [[package]]
 name = "joypass-client"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "joypass-core",
  "rustls",
@@ -431,7 +431,7 @@ dependencies = [
 
 [[package]]
 name = "joypass-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64ct",
  "getrandom 0.4.4",
@@ -445,14 +445,14 @@ dependencies = [
 
 [[package]]
 name = "joypass-local"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "joypass-page"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64ct",
  "joypass-core",
@@ -462,7 +462,7 @@ dependencies = [
 
 [[package]]
 name = "joypass-pam"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "joypass-local",
  "rustix",
@@ -471,7 +471,7 @@ dependencies = [
 
 [[package]]
 name = "joypass-setup"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "getrandom 0.4.4",
  "joypass-client",
@@ -485,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "joypass-stand"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64ct",
  "joypass-core",
@@ -497,7 +497,7 @@ dependencies = [
 
 [[package]]
 name = "joypass-state"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "joypass-core",
  "serde_json",

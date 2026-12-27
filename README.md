@@ -41,7 +41,7 @@ sudo joypass --owner JOYPASS_ID --users capybara --yes
 | Command | What it does |
 |---|---|
 | `sudo joypass --dry-run` | Shows the changes and changes nothing |
-| `sudo joypass --passkey CODE --yes` | Confirms a new passkey, for Ansible |
+| `sudo joypass --owner JOYPASS_ID --passkey CODE --yes` | Confirms a new passkey on a server that is already connected, for Ansible |
 | `sudo joypass --remove-owner OLD_ID` with the options above | Removes the access of a lost passkey, for Ansible |
 | `sudo joypass remove` | Brings the previous SSH settings back |
 | `sudo apt remove joypass` | Does the same and removes the package |
@@ -50,7 +50,7 @@ sudo joypass --owner JOYPASS_ID --users capybara --yes
 
 Open [pass.joyspace.app](https://pass.joyspace.app) and choose **My JoyPass**, then **Passkeys** at the top to add or remove one.
 
-- **A new passkey** opens a server only after you confirm it there. Run `sudo joypass`, compare the code with the one on the page, and press `y`.
+- **A new passkey** opens a server only after you confirm it there. Sign in with your old passkey and run `sudo joypass`. If the code is the same as on the page, press `y`. It then prints one command for your other servers.
 - **Lost a phone?** Remove its passkey with another one. A server learns about it the next time you sign in to it with JoyPass.
 - **Lost your only passkey?** Get in with an SSH key or the console of your hosting provider and run `sudo joypass`. Create a new passkey, then clear the mark of the old JoyPass ID and press Enter.
 

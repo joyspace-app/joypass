@@ -4,6 +4,7 @@ use joypass_core::{Config, Confirmed, JoyPassId, Passkey, PasskeyCode, Registry}
 use joypass_state::{confirmed_or_known, owners, registry, save_confirmed};
 
 use crate::Result;
+use crate::files;
 use crate::screen::{Key, Screen, View};
 use crate::text::head;
 
@@ -12,7 +13,12 @@ const FOOT: &str = "Y: confirm   N: not now   Esc: cancel";
 pub enum Decision {
     Nothing,
     Canceled,
-    Confirmed(Vec<PasskeyCode>),
+    Confirmed(Vec<Added>),
+}
+
+pub struct Added {
+    pub id: JoyPassId,
+    pub passkeys: Vec<PasskeyCode>,
 }
 
 fn codes(passkeys: &[&Passkey]) -> Vec<PasskeyCode> {
@@ -79,6 +85,7 @@ pub fn confirm(screen: &mut Screen, server_name: &str) -> Result<Decision> {
     let mut added = Vec::new();
     let mut was_asked = false;
     for registry in &lists {
+        let mut passkeys = Vec::new();
         for code in codes(&confirmed.waiting(registry)) {
             let old = codes(&confirmed.disputed(registry));
             let view = question(server_name, registry.id(), code, &old);
@@ -87,11 +94,15 @@ pub fn confirm(screen: &mut Screen, server_name: &str) -> Result<Decision> {
                 Some(true) => {
                     confirmed.accept_removals(registry);
                     confirmed.add(code);
-                    added.push(code);
+                    passkeys.push(code);
                 }
                 Some(false) => {}
                 None => return Ok(Decision::Canceled),
             }
+        }
+        if !passkeys.is_empty() {
+            let id = registry.id();
+            added.push(Added { id, passkeys });
         }
     }
     if added.is_empty() {
@@ -102,6 +113,37 @@ pub fn confirm(screen: &mut Screen, server_name: &str) -> Result<Decision> {
     }
     save_confirmed(&confirmed)?;
     Ok(Decision::Confirmed(added))
+}
+
+pub fn announce(added: &[Added]) {
+    for code in added.iter().flat_map(|one| &one.passkeys) {
+        println!(
+            "Confirmed: {}. It can sign in to this server now.",
+            code.short()
+        );
+    }
+    for one in added {
+        let codes = one.passkeys.iter().map(|code| format!(" --passkey {code}"));
+        println!(
+            "\nFor your other servers with JoyPass:\nsudo joypass --owner {}{} --yes",
+            one.id,
+            codes.collect::<String>()
+        );
+    }
+}
+
+pub fn accept(id: JoyPassId, passkeys: &[PasskeyCode]) -> Result<()> {
+    let config =
+        files::config()?.filter(|config| files::is_installed() && owners(config).contains(&id));
+    let config =
+        config.ok_or("This JoyPass ID is not connected on this server yet. Add --users.")?;
+    let mut confirmed = confirmed_or_known(&config)?;
+    passkeys.iter().for_each(|code| confirmed.add(*code));
+    save_confirmed(&confirmed)?;
+    for code in passkeys {
+        println!("Confirmed: {}.", code.short());
+    }
+    report(id, passkeys)
 }
 
 struct Other {

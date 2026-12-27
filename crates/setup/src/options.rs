@@ -39,4 +39,12 @@ impl Options {
         }
         Ok(options)
     }
+
+    pub fn only_confirms(&self) -> bool {
+        self.yes
+            && !self.passkeys.is_empty()
+            && self.users.is_empty()
+            && self.removed.is_empty()
+            && self.server_name.is_none()
+    }
 }

@@ -427,7 +427,10 @@ def new_passkey(h):
         need(not with_list(h, "1+2", "2"), f"the passkey works after {answers}")
     confirm(h, (code, None))
     need(not with_list(h, "1+2", "2"), "the passkey works after a lost connection")
-    need("Confirmed: " + short(h.code("2")) in confirm(h, (code, "y")), "no confirmation")
+    text = confirm(h, (code, "y"))
+    need("Confirmed: " + short(h.code("2")) in text, "no confirmation")
+    command = f"sudo joypass --owner {h.owner} --passkey {h.code('2')} --yes"
+    need(command in " ".join(text.split()), f"no command for other servers:\n{text}")
     need(with_list(h, "1+2", "2") and with_list(h, "1+2", "1"), "a confirmed passkey does not work")
     confirm(h, ("No new passkey is waiting", "Escape"))
     need(with_list(h, "1+2,1+3,1+4", "1"), "the longer list was refused")
@@ -442,6 +445,20 @@ def new_passkey(h):
     need(with_list(h, "1+2,1+3,1+4", "3"), "the confirmed one of two does not work")
     need(not with_list(h, "1+2,1+3,1+4", "4"), "the other one of two works")
     removed(h, before, "new passkeys")
+    short_command = command.split()[2:]
+    p = h.joypass(*short_command)
+    need(p.returncode == 1 and "Add --users" in p.stderr, p.stdout + p.stderr)
+    untouched(h, before, "a passkey without a setup")
+    installed(h, "--server-name", "web-7")
+    old = h.config()
+    p = h.joypass("--owner", f"joypass-{h.code('3')}", *short_command[2:])
+    need(p.returncode == 1 and "Add --users" in p.stderr, p.stdout + p.stderr)
+    need(not with_list(h, "1+2", "2"), "a command with another ID confirmed a passkey")
+    p = h.joypass(*short_command)
+    need(p.returncode == 0 and "Confirmed: " + short(h.code("2")) in p.stdout, p.stdout + p.stderr)
+    need(h.config() == old, "the printed command changed the accounts or the name")
+    need(with_list(h, "1+2", "2") and with_list(h, "1+2", "1"), "the printed command did not add the passkey")
+    removed(h, before, "the printed command")
 
 
 def lost_passkey(h):

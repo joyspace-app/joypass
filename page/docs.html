@@ -106,7 +106,15 @@ TASK
 <p>Try it on one server, then run it on all of them, 10 at a time:</p>
 <pre><code>ansible-playbook -i servers.ini joypass.yml --limit web-1
 ansible-playbook -i servers.ini joypass.yml</code></pre>
-<p>You can run it again: it also updates the package. To confirm a second passkey on all servers, add <code>--passkey CODE</code> for each passkey that must work. To replace a lost one, use the command with <code>--remove-owner</code> that <code>sudo joypass</code> printed.</p>
+<p>You can run it again: it also updates the package. To replace a lost passkey, use the command with <code>--remove-owner</code> that <code>sudo joypass</code> printed.</p>
+<h3>Add a second passkey to all servers</h3>
+<p>First <a href="#second">confirm it on one server</a> if the code is the same as on the page. Then take the codes from the command that <code>sudo joypass</code> printed and change the last task:</p>
+<pre><code>    - name: Turn on passkey sign-in
+      ansible.builtin.command: &gt;-
+        joypass --owner {{ joypass_id }}
+        --passkey FIRST_CODE --passkey SECOND_CODE
+        --users {{ joypass_users }} --yes</code></pre>
+<p>The first code is your JoyPass ID without <code>joypass-</code>. The second one is after <code>--passkey</code> in the printed command. Servers you already have keep the passkeys they accept, and new servers accept only the ones you list. Leave out the code of a removed passkey.</p>
 </section>
 <section id="alerts">
 <h2><a href="#alerts">Get sign-in alerts</a></h2>
@@ -141,11 +149,12 @@ sudo joypass --owner JOYPASS_ID --users guest --yes</code></pre></li>
 <ol>
 <li><p>Open <b>My JoyPass</b>, then <b>Passkeys</b>, and choose <b>Add a passkey</b>. The page shows its code.</p></li>
 <li><p>Sign in to your server with the old passkey.</p></li>
-<li><p>Run this command, compare the code, and press <kbd>Y</kbd>. Repeat on each server.</p><pre><code>sudo joypass</code></pre></li>
+<li><p>Run this command. If the code is the same as on the page, press <kbd>Y</kbd>. If not, press <kbd>N</kbd>.</p><pre><code>sudo joypass</code></pre></li>
+<li><p>Each server keeps its own list of passkeys. If you use JoyPass on other servers, run the command that <code>sudo joypass</code> printed on each of them. It adds only the passkey and does not change the accounts.</p><pre><code>sudo joypass --owner JOYPASS_ID --passkey CODE --yes</code></pre></li>
 </ol>
 <p>Until you confirm it, a server refuses the new passkey. So nobody can add a passkey to your servers from the page alone.</p>
-<p>With Ansible, use the full code from the page. This command confirms only the passkeys you list:</p>
-<pre><code>sudo joypass --owner JOYPASS_ID --passkey CODE --users capybara --yes</code></pre>
+<p>The command asks no questions, so it also works in Ansible. To set up a new server, add <code>--users</code> and <code>--passkey CODE</code> for each passkey that must work.</p>
+<p>To rename a passkey, open it in <b>Passkeys</b> and click its name. Only you see the name. When you confirm a passkey on a server, compare the code, not the name.</p>
 </section>
 <section id="remove">
 <h2><a href="#remove">Remove a passkey</a></h2>
@@ -199,7 +208,7 @@ sudo joypass --owner JOYPASS_ID --users guest --yes</code></pre></li>
 <div class="table"><table>
 <tr><th>Option</th><th>What it does</th></tr>
 <tr><td><code>--owner JOYPASS_ID</code></td><td>Who signs in</td></tr>
-<tr><td><code>--users NAME,NAME</code></td><td>Accounts on this server</td></tr>
+<tr><td><code>--users NAME,NAME</code></td><td>Accounts on this server. Not needed to confirm a passkey where your JoyPass ID is already connected</td></tr>
 <tr><td><code>--passkey CODE</code></td><td>Confirms this passkey</td></tr>
 <tr><td><code>--remove-owner JOYPASS_ID</code></td><td>Removes the access of an old JoyPass ID</td></tr>
 <tr><td><code>--server-name NAME</code></td><td>Name in sign-in requests</td></tr>

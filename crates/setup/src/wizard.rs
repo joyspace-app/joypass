@@ -229,6 +229,12 @@ pub fn install(facts: &Facts, options: &Options) -> Result<Outcome> {
         [] => vec![id.into()],
         passkeys => passkeys.to_vec(),
     };
+    if let Some(id) = options.owner
+        && options.only_confirms()
+    {
+        passkeys::accept(id, &options.passkeys)?;
+        return Ok(Outcome::Shown);
+    }
     let mut removed = options.removed.clone();
     let (id, passkeys, users) =
         if let (Some(id), true, false) = (options.owner, options.yes, options.users.is_empty()) {
@@ -242,14 +248,9 @@ pub fn install(facts: &Facts, options: &Options) -> Result<Outcome> {
                 match passkeys::confirm(&mut screen, &server_name)? {
                     Decision::Nothing => body.extend(lines(NO_NEW_PASSKEYS)),
                     Decision::Canceled => return Ok(Outcome::Canceled),
-                    Decision::Confirmed(codes) => {
+                    Decision::Confirmed(added) => {
                         drop(screen);
-                        for code in codes {
-                            println!(
-                                "Confirmed: {}. It can sign in to this server now.",
-                                code.short()
-                            );
-                        }
+                        passkeys::announce(&added);
                         return Ok(Outcome::Shown);
                     }
                 }
