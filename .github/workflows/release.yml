@@ -23,12 +23,12 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - run: sh tests/package/run.sh debian:12
       - run: docker build --target package --output . . && mv joypass.deb "joypass_${{ matrix.name }}.deb"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: joypass_${{ matrix.name }}
           path: joypass_${{ matrix.name }}.deb
@@ -41,10 +41,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           path: files
           merge-multiple: true
@@ -54,5 +54,8 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           cd files
           sha256sum joypass_*.deb > SHA256SUMS
-          gh release create "v$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "JoyPass $version" \
+          gh release create "v$version" --draft --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "JoyPass $version" \
             --notes "First release. Installation: https://github.com/joyspace-app/joypass#install" joypass_*.deb SHA256SUMS
+          files=$(gh release view "v$version" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | sort | join(" ")')
+          [ "$files" = "SHA256SUMS joypass_amd64.deb joypass_arm64.deb" ] || { echo "::error::The draft has other files: $files"; exit 1; }
+          gh release edit "v$version" --repo "$GITHUB_REPOSITORY" --draft=false --latest
