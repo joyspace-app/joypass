@@ -3,6 +3,7 @@ use std::fmt;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     InvalidId,
+    InvalidCode,
     InvalidPasskey,
     InvalidRequest,
     InvalidLink,
@@ -16,6 +17,8 @@ pub enum Error {
     BadSignature,
     PasskeyMismatch,
     UnknownPasskey,
+    UnconfirmedPasskey,
+    RemovedPasskey,
     DuplicatePasskey,
     LastPasskey,
     TooManyChanges,
@@ -29,6 +32,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::InvalidId => "invalid JoyPass ID",
+            Self::InvalidCode => "invalid passkey code",
             Self::InvalidPasskey => "invalid passkey public key",
             Self::InvalidRequest => "invalid sign-in request",
             Self::InvalidLink => "setup link does not match",
@@ -42,6 +46,8 @@ impl fmt::Display for Error {
             Self::BadSignature => "invalid passkey signature",
             Self::PasskeyMismatch => "passkey does not match the JoyPass ID",
             Self::UnknownPasskey => "passkey is not active",
+            Self::UnconfirmedPasskey => "passkey is not confirmed on this server",
+            Self::RemovedPasskey => "passkey was removed",
             Self::DuplicatePasskey => "passkey was already used in this JoyPass ID",
             Self::LastPasskey => "the last passkey cannot be removed",
             Self::TooManyChanges => "too many passkey changes",

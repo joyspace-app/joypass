@@ -281,6 +281,35 @@ def one_of_two(h):
     need(sum(mark.exists() for mark, _ in marks) == 1, "refused session ran its command")
 
 
+def crossed(h):
+    users = ("left", "right")
+    marks = [h.marker() for _ in range(8)]
+    ps = [h.ssh(command, user=users[number % 2]) for number, (_, command) in enumerate(marks)]
+    h.answer(h.wait("continue", 8, 15))
+    ids = h.wait("passkey", 8, 15)
+    waiting = h.pending("passkey")
+    left = [one for one in ids if waiting[one]["request"]["user"] == "left"]
+    right = [one for one in ids if one not in left]
+    need(len(left) == len(right) == 4, "requests are mixed")
+    for one, other in zip(left, right):
+        h.send(other, h.sign(one, "sign", "1"))
+    time.sleep(1.5)
+    need(not any(mark.exists() for mark, _ in marks), "an answer opened the connection of another user")
+    h.answer(left)
+    end = time.time() + 8
+    while time.time() < end and sum(mark.exists() for mark, _ in marks) < 4:
+        time.sleep(0.05)
+    time.sleep(1)
+    opened = [mark.exists() for mark, _ in marks]
+    need(opened == [True, False] * 4, f"wrong connections are open: {opened}")
+    h.answer(right[:2])
+    h.answer(right[2:], "no")
+    for p in ps:
+        finish(p)
+    opened = [mark.exists() for mark, _ in marks]
+    need(all(opened[::2]) and sum(opened[1::2]) == 2, f"wrong connections are open at the end: {opened}")
+
+
 def slow(h):
     mark, command = h.marker()
     p = h.ssh(command, user="slow")
@@ -422,15 +451,18 @@ def moved(h):
         time.sleep(1.5)
         return one, p, mark
 
-    _, p, mark = attempt("moved", "1", "ml-dsa-44:3")
-    need(finish(p)[1] == 0 and mark.exists(), "the new passkey did not work")
+    new = "ml-dsa-44:3"
+    _, p, mark = attempt("list", "1", f"1+{new}", new)
+    need(finish(p)[1] == 255 and not mark.exists(), "a new passkey worked without a confirmation")
     one, p, mark = attempt("sign", "1")
-    need(not mark.exists() and p.poll() is None, "a removed passkey worked with an old list")
-    h.answer([one], "no")
-    need(finish(p)[1] == 255 and not mark.exists(), "refused session ran its command")
+    need(not mark.exists() and p.poll() is None, "an old passkey list was accepted")
+    h.send(one, h.sign(one, "list", "1", f"1+{new}", "1"))
+    need(finish(p)[1] == 0 and mark.exists(), "the old passkey does not work with the new list")
+    _, p, mark = attempt("list", "1", f"1+{new},{new}-1", "1")
+    need(finish(p)[1] == 0 and mark.exists(), "an unconfirmed passkey removed a confirmed one")
 
 
-FIRST = [parallel, early_ten]
+FIRST = [(["capybara"], [parallel, early_ten]), (["left", "right"], [crossed])]
 LANES = [
     (["capybara"], [normal, terminal, key, copy, tunnels, one_of_two, gone, stale, forged, refuse_continue, refuse_passkey,
                 normal]),
@@ -445,13 +477,13 @@ LANES = [
 LAST = [moved]
 ONLY = os.environ.get("ONLY")
 if ONLY:
+    LANES = [(users, checks) for users, checks in FIRST + LANES if checks[0].__name__ == ONLY]
     FIRST, LAST = [], []
-    LANES = [(users, checks) for users, checks in LANES if checks[0].__name__ == ONLY]
-CHECKS = FIRST + [check for _, checks in LANES for check in checks] + LAST
+CHECKS = [check for _, checks in FIRST + LANES for check in checks] + LAST
 
 
 def host(name):
-    results = lane(name, ["capybara"], FIRST)
+    results = [result for users, checks in FIRST for result in lane(name, users, checks)]
     with ThreadPoolExecutor(len(LANES)) as pool:
         for part in pool.map(lambda x: lane(name, *x), LANES):
             results += part

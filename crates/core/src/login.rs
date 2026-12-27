@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::digest::hash;
-use crate::{Assertion, Error, Passkey, Registry, RelyingParty};
+use crate::{Assertion, Confirmed, Error, Passkey, Registry, RelyingParty};
 
 const MAX_NAME: usize = 64;
 
@@ -133,6 +133,7 @@ impl PendingLogin {
         &mut self,
         site: &RelyingParty,
         registry: &Registry,
+        confirmed: &Confirmed,
         passkey: &Passkey,
         assertion: &Assertion,
         now: Instant,
@@ -143,10 +144,11 @@ impl PendingLogin {
         if now >= self.expires_at {
             return Err(Error::Expired);
         }
-        if !registry.is_active(passkey) {
+        if !registry.is_known(passkey) {
             return Err(Error::UnknownPasskey);
         }
         assertion.verify(site, &self.request.challenge(), passkey)?;
+        confirmed.check(registry, passkey)?;
         self.used = true;
         Ok(())
     }

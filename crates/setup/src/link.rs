@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use joypass_client::{Error, Service};
-use joypass_core::{JoyPassId, PendingSetup, SetupAnswer, SetupOffer, SetupSecret};
+use joypass_core::{JoyPassId, PasskeyCode, PendingSetup, SetupAnswer, SetupOffer, SetupSecret};
 
 use crate::Result;
 
@@ -52,7 +52,7 @@ impl Link {
         })
     }
 
-    pub fn answer(&mut self) -> Option<JoyPassId> {
+    pub fn answer(&mut self) -> Option<(JoyPassId, PasskeyCode)> {
         let answer = match &self.carrier {
             Carrier::Files { incoming, .. } => {
                 let bytes = fs::read(incoming).ok()?;
@@ -61,10 +61,8 @@ impl Link {
             }
             Carrier::Network { answers, .. } => answers.try_recv().ok()?,
         };
-        self.pending
-            .accept(&answer.id, &answer.tag, Instant::now())
-            .ok()?;
-        Some(answer.id)
+        let code = self.pending.accept(&answer, Instant::now()).ok()?;
+        Some((answer.id, code))
     }
 
     pub fn has_expired(&self, started: Instant) -> bool {
@@ -89,6 +87,7 @@ fn ask_files(mailbox: &str, server_name: &str) -> Result<Carrier> {
 fn ask_service(service: Service, mailbox: String, server_name: &str) -> Result<Carrier> {
     let offer = SetupOffer {
         server_name: server_name.to_owned(),
+        takes_passkey: true,
     };
     service.offer_setup(&mailbox, &offer, false)?;
     let (sender, answers) = channel();

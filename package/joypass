@@ -22,6 +22,8 @@ Usage:
 
 Options for setup without questions:
   --owner JOYPASS_ID        who signs in
+  --passkey CODE            confirm this passkey, can be repeated
+  --remove-owner JOYPASS_ID remove the access of this old ID, can be repeated
   --users NAME,NAME         accounts on this server
   --server-name NAME        name shown in sign-in requests
   --yes                     agree to the changes and risks shown by the setup

@@ -5,7 +5,8 @@ use base64ct::{Base64UrlUnpadded, Encoding};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Assertion, Error, JoyPassId, LoginRequest, Passkey, SetupTag, SignedChange, digest::hash,
+    Assertion, Error, JoyPassId, LoginRequest, Passkey, PasskeyCode, SetupTag, SignedChange,
+    digest::hash,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,12 +48,23 @@ pub struct PasskeyAnswer {
 pub struct SetupAnswer {
     pub id: JoyPassId,
     pub tag: SetupTag,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passkey: Option<SetupPasskey>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetupPasskey {
+    pub code: PasskeyCode,
+    pub tag: SetupTag,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SetupOffer {
     pub server_name: String,
+    #[serde(default)]
+    pub takes_passkey: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,6 +92,7 @@ pub struct PasskeyList {
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
     SignedIn,
+    PasskeyRefused,
     Closed,
 }
 

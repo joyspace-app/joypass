@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 
 use joypass_client::{Error, Reply, Service};
 use joypass_core::{Answer, Config, Hello, JoyPassId, LoginMessage, Outcome, PasskeyList, Step};
+use joypass_state::{list_path, owners};
 
 use crate::config;
-use crate::seen::list_path;
 
 const RETRY: Duration = Duration::from_secs(1);
 const LONGEST_WAIT: Duration = Duration::from_secs(200);
@@ -145,10 +145,9 @@ pub fn introduce() {
         if let Ok(config) = config::load()
             && let Some(service) = service(&config)
         {
-            let owners: BTreeSet<_> = config.users.into_values().flatten().collect();
             let hello = Hello {
+                owners: owners(&config).into_iter().collect(),
                 server_name: config.server_name,
-                owners: owners.into_iter().collect(),
             };
             let is_known = last
                 .as_ref()

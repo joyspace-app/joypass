@@ -9,6 +9,17 @@ fn parent(pid: u32) -> Option<u32> {
     fields.split_ascii_whitespace().nth(1)?.parse().ok()
 }
 
+pub fn processes() -> Vec<u32> {
+    let mut found = vec![process::id()];
+    while let Some(next) = found.last().and_then(|pid| parent(*pid)) {
+        if next == 0 {
+            break;
+        }
+        found.push(next);
+    }
+    found
+}
+
 fn variable(pid: u32, name: &str) -> Option<String> {
     let environment = fs::read(format!("/proc/{pid}/environ")).ok()?;
     environment.split(|c| *c == 0).find_map(|entry| {

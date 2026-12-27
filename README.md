@@ -41,12 +41,25 @@ sudo joypass --owner JOYPASS_ID --users capybara --yes
 | Command | What it does |
 |---|---|
 | `sudo joypass --dry-run` | Shows the changes and changes nothing |
+| `sudo joypass --passkey CODE --yes` | Confirms a new passkey, for Ansible |
+| `sudo joypass --remove-owner OLD_ID` with the options above | Removes the access of a lost passkey, for Ansible |
 | `sudo joypass remove` | Brings the previous SSH settings back |
 | `sudo apt remove joypass` | Does the same and removes the package |
+
+## Your passkeys
+
+Open [pass.joyspace.app](https://pass.joyspace.app) and choose **My JoyPass**, then **Passkeys** at the top to add or remove one.
+
+- **A new passkey** opens a server only after you confirm it there. Run `sudo joypass`, compare the code with the one on the page, and press `y`.
+- **Lost a phone?** Remove its passkey with another one. A server learns about it the next time you sign in to it with JoyPass.
+- **Lost your only passkey?** Get in with an SSH key or the console of your hosting provider and run `sudo joypass`. Create a new passkey, then clear the mark of the old JoyPass ID and press Enter.
+
+Keep at least two passkeys, for example on a phone and on a computer.
 
 ## Why it is safe
 
 - **Your server decides.** It checks every passkey signature itself. The JoyPass service only delivers the request and cannot approve it.
+- **A new passkey needs you on the server.** Nobody can add one to your servers from the page alone.
 - **Each approval is for one sign-in.** The signature covers the server, the user, the address, and a one-time value, so it cannot be used again.
 - **There is no secret to steal from your computer.** The passkey stays in your phone, computer, or password manager.
 - **It does not lock you out.** SSH keys work even when the JoyPass service is down.
@@ -81,6 +94,7 @@ docker compose --profile build up --exit-code-from check --attach check check
 | `crates/agent` | Service on the server |
 | `crates/setup` | `sudo joypass`: setup and removal |
 | `crates/client` | Connection to the JoyPass service |
+| `crates/state` | Files that the server keeps |
 | `crates/local` | Messages between the module and the agent |
 | `crates/page`, `page` | The page at pass.joyspace.app |
 | `crates/stand` | Test signer, not part of the package |

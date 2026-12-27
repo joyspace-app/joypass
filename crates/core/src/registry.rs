@@ -28,10 +28,17 @@ pub struct Checkpoint {
 }
 
 #[derive(Clone, Debug)]
+struct SignedRemoval {
+    passkey: Passkey,
+    signer: Passkey,
+}
+
+#[derive(Clone, Debug)]
 pub struct Registry {
     id: JoyPassId,
     active: Vec<Passkey>,
     known: Vec<Passkey>,
+    removed: Vec<SignedRemoval>,
     checkpoint: Checkpoint,
 }
 
@@ -44,6 +51,7 @@ impl Registry {
             id,
             active: vec![first.clone()],
             known: vec![first],
+            removed: Vec::new(),
             checkpoint: Checkpoint {
                 changes: 0,
                 head: hash("joypass passkey list v1", &[id.as_bytes()]),
@@ -85,6 +93,19 @@ impl Registry {
 
     pub fn is_active(&self, passkey: &Passkey) -> bool {
         self.active.contains(passkey)
+    }
+
+    pub fn known(&self) -> &[Passkey] {
+        &self.known
+    }
+
+    pub fn is_known(&self, passkey: &Passkey) -> bool {
+        self.known.contains(passkey)
+    }
+
+    pub(crate) fn remover(&self, passkey: &Passkey) -> Option<&Passkey> {
+        let removal = self.removed.iter().find(|one| one.passkey == *passkey);
+        removal.map(|one| &one.signer)
     }
 
     pub fn challenge(&self, change: &Change) -> [u8; 32] {
@@ -129,6 +150,10 @@ impl Registry {
                     return Err(Error::LastPasskey);
                 }
                 self.active.retain(|active| active != passkey);
+                self.removed.push(SignedRemoval {
+                    passkey: passkey.clone(),
+                    signer: signed.signer.clone(),
+                });
             }
         }
         self.checkpoint = Checkpoint {

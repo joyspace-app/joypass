@@ -9,9 +9,10 @@ use sha2::Sha256;
 
 use crate::digest::hash;
 use crate::id::{decode, encode};
-use crate::{Error, JoyPassId};
+use crate::{Error, JoyPassId, PasskeyCode, SetupAnswer, SetupPasskey};
 
 const DOMAIN: &str = "joypass setup v1";
+const PASSKEY_DOMAIN: &str = "joypass setup passkey v1";
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct SetupSecret([u8; 16]);
@@ -36,12 +37,21 @@ impl SetupSecret {
     }
 
     pub fn tag(&self, id: &JoyPassId) -> Result<SetupTag, Error> {
-        Ok(SetupTag(self.mac(id)?.finalize().into_bytes().into()))
+        let mac = self.mac(DOMAIN, &[id.as_bytes()])?;
+        Ok(SetupTag(mac.finalize().into_bytes().into()))
     }
 
-    fn mac(&self, id: &JoyPassId) -> Result<Hmac<Sha256>, Error> {
+    pub fn passkey(&self, id: &JoyPassId, code: PasskeyCode) -> Result<SetupPasskey, Error> {
+        let mac = self.mac(PASSKEY_DOMAIN, &[id.as_bytes(), code.as_bytes()])?;
+        Ok(SetupPasskey {
+            code,
+            tag: SetupTag(mac.finalize().into_bytes().into()),
+        })
+    }
+
+    fn mac(&self, domain: &str, parts: &[&[u8]]) -> Result<Hmac<Sha256>, Error> {
         let mut mac = Hmac::new_from_slice(&self.0).map_err(|_| Error::InvalidLink)?;
-        mac.update(&hash(DOMAIN, &[id.as_bytes()]));
+        mac.update(&hash(domain, parts));
         Ok(mac)
     }
 }
@@ -76,18 +86,28 @@ impl PendingSetup {
         }
     }
 
-    pub fn accept(&mut self, id: &JoyPassId, tag: &SetupTag, now: Instant) -> Result<(), Error> {
+    pub fn accept(&mut self, answer: &SetupAnswer, now: Instant) -> Result<PasskeyCode, Error> {
         if self.used {
             return Err(Error::AlreadyUsed);
         }
         if now >= self.expires_at {
             return Err(Error::Expired);
         }
-        self.secret
-            .mac(id)?
-            .verify_slice(&tag.0)
-            .map_err(|_| Error::InvalidLink)?;
+        let id = &answer.id;
+        self.verify(DOMAIN, &[id.as_bytes()], &answer.tag)?;
+        let code = match &answer.passkey {
+            Some(SetupPasskey { code, tag }) => {
+                self.verify(PASSKEY_DOMAIN, &[id.as_bytes(), code.as_bytes()], tag)?;
+                *code
+            }
+            None => PasskeyCode::from(*id),
+        };
         self.used = true;
-        Ok(())
+        Ok(code)
+    }
+
+    fn verify(&self, domain: &str, parts: &[&[u8]], tag: &SetupTag) -> Result<(), Error> {
+        let mac = self.secret.mac(domain, parts)?;
+        mac.verify_slice(&tag.0).map_err(|_| Error::InvalidLink)
     }
 }

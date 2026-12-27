@@ -1,0 +1,13 @@
+Install JoyPass: SSH sign-in with a passkey for a Debian or Ubuntu host.
+If I have not said which host, list the ones from my SSH config and ask me.
+Docs: https://pass.joyspace.app/docs
+
+curl -fLo joypass.deb "https://github.com/joyspace-app/joypass/releases/latest/download/joypass_$(dpkg --print-architecture).deb" &&
+sudo apt-get install -y ./joypass.deb &&
+sudo joypass --dry-run
+
+Summarize the changes. Then I will run "sudo joypass" on that host myself.
+Keep your session open and test a new sign-in, I will approve it with my passkey:
+ssh -o PubkeyAuthentication=no USER@HOST true
+If it fails, find the cause: sudo journalctl -u joypass-agent, and outbound
+HTTPS from the host to pass-api.joyspace.app.

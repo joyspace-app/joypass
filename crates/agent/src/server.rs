@@ -22,7 +22,11 @@ const MAX_CONNECTIONS: usize = 256;
 const READ_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub fn run() -> io::Result<()> {
-    config::load()?;
+    let config = config::load()?;
+    joypass_state::create_directory()?;
+    if let Err(error) = joypass_state::confirm_known(&config) {
+        eprintln!("cannot save the confirmed passkeys: {error}");
+    }
     let socket = Path::new(SOCKET);
     let directory = socket.parent().unwrap_or(Path::new("/"));
     DirBuilder::new()

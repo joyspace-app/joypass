@@ -53,6 +53,60 @@ impl JoyPassId {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct PasskeyCode([u8; 16]);
+
+impl PasskeyCode {
+    pub fn of(passkey: &Passkey) -> Self {
+        JoyPassId::of(passkey).into()
+    }
+
+    pub fn short(&self) -> String {
+        let text = self.to_string();
+        let part = |from| text.get(from..from + 4).unwrap_or_default();
+        [part(0), part(4), part(8)].join("-")
+    }
+
+    pub(crate) fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl From<JoyPassId> for PasskeyCode {
+    fn from(id: JoyPassId) -> Self {
+        Self(id.0)
+    }
+}
+
+impl fmt::Display for PasskeyCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&encode(self.0))
+    }
+}
+
+impl FromStr for PasskeyCode {
+    type Err = Error;
+
+    fn from_str(text: &str) -> Result<Self, Error> {
+        decode(text).map(Self).ok_or(Error::InvalidCode)
+    }
+}
+
+impl From<PasskeyCode> for String {
+    fn from(code: PasskeyCode) -> Self {
+        code.to_string()
+    }
+}
+
+impl TryFrom<String> for PasskeyCode {
+    type Error = Error;
+
+    fn try_from(text: String) -> Result<Self, Error> {
+        text.parse()
+    }
+}
+
 impl fmt::Display for JoyPassId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{PREFIX}{}", encode(self.0))

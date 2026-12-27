@@ -1,7 +1,7 @@
 use base64ct::{Base64UrlUnpadded, Encoding};
 use joypass_core::{
-    Answer, Assertion, Change, Error, JoyPassId, LoginMessage, Passkey, PasskeyAnswer, Registry,
-    RelyingParty, SetupAnswer, SetupSecret, SignedChange, owner_challenge,
+    Answer, Assertion, Change, Error, JoyPassId, LoginMessage, Passkey, PasskeyAnswer, PasskeyCode,
+    Registry, RelyingParty, SetupAnswer, SetupSecret, SignedChange, owner_challenge,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -37,6 +37,10 @@ enum Call {
     ConnectServer {
         secret: String,
         id: JoyPassId,
+        passkey: Option<Passkey>,
+    },
+    ListPasskeys {
+        identity: Identity,
     },
     ReadSignIn {
         id: String,
@@ -116,10 +120,29 @@ fn run(call: Call) -> Result<Value, Error> {
             check(&identity, &passkey, &challenge, &assertion)?;
             Value::Null
         }
-        Call::ConnectServer { secret, id } => {
+        Call::ListPasskeys { identity } => {
+            let registry = load(&identity)?;
+            let known = registry.known().iter().map(|passkey| {
+                let code = PasskeyCode::of(passkey);
+                json!({
+                    "passkey": passkey,
+                    "code": code,
+                    "short": code.short(),
+                    "is_active": registry.is_active(passkey),
+                })
+            });
+            json!(known.collect::<Vec<_>>())
+        }
+        Call::ConnectServer {
+            secret,
+            id,
+            passkey,
+        } => {
             let secret: SetupSecret = secret.parse()?;
             let tag = secret.tag(&id)?;
-            json!(SetupAnswer { id, tag })
+            let passkey = passkey.map(|passkey| secret.passkey(&id, PasskeyCode::of(&passkey)));
+            let passkey = passkey.transpose()?;
+            json!(SetupAnswer { id, tag, passkey })
         }
         Call::ReadSignIn { id, message } => {
             let request = &message.request;
@@ -143,8 +166,11 @@ fn run(call: Call) -> Result<Value, Error> {
             if !message.owners.contains(&identity.id) {
                 return Err(Error::PasskeyMismatch);
             }
+            if !load(&identity)?.is_known(&passkey) {
+                return Err(Error::UnknownPasskey);
+            }
             let challenge = message.request.challenge();
-            check(&identity, &passkey, &challenge, &assertion)?;
+            assertion.verify(&RelyingParty::joypass(), &challenge, &passkey)?;
             json!(Answer::Passkey(Box::new(PasskeyAnswer {
                 id: identity.id,
                 first: identity.first,

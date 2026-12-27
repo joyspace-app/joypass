@@ -54,7 +54,14 @@ header {
   padding-block: 20px;
 }
 
-header #bell {
+header nav {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+header nav button {
+  align-items: center;
   display: flex;
   gap: 8px;
   flex: none;
@@ -65,7 +72,7 @@ header #bell {
   color: var(--on-ground);
 }
 
-#bell path {
+header nav path {
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
@@ -88,6 +95,17 @@ header svg {
 * {
   box-sizing: border-box;
   min-width: 0;
+}
+
+[data-link] body {
+  visibility: hidden;
+  animation: appear 0s 4s forwards;
+}
+
+@keyframes appear {
+  to {
+    visibility: visible;
+  }
 }
 
 [hidden] {
@@ -152,11 +170,62 @@ main > :empty,
   font-weight: 600;
 }
 
-#command {
-  margin: 0;
-  padding: 18px 20px;
+#ways {
+  overflow: hidden;
   border-radius: 12px;
   background: #1a0d08;
+}
+
+[role="tablist"] {
+  display: flex;
+  padding-inline: 6px;
+  border-bottom: 1px solid #40271e;
+}
+
+[role="tab"] {
+  width: auto;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: #c5a89d;
+}
+
+[role="tab"][aria-selected="true"] {
+  border-bottom-color: #ff5b2e;
+  color: #ffffff;
+}
+
+#panels {
+  position: relative;
+}
+
+#panels > [hidden] {
+  display: block !important;
+  visibility: hidden;
+}
+
+#task {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+}
+
+#ways :focus-visible {
+  outline-color: #ffffff;
+  outline-offset: -3px;
+}
+
+#command {
+  min-height: 210px;
+}
+
+#command,
+#task {
+  margin: 0;
+  padding: 18px 20px;
   color: #ffffff;
   font: 600 0.94rem/1.6 ui-monospace, Menlo, Consolas, monospace;
   word-spacing: normal;
@@ -463,7 +532,7 @@ button:disabled {
 
 [data-view="home"] #actions button {
   width: auto;
-  padding-inline: 32px;
+  padding-inline: 24px;
 }
 
 [data-view="home"] #actions button:not(.main) {
@@ -640,9 +709,44 @@ footer svg {
   }
 }
 
-@media (max-width: 700px) {
-  [data-view="home"] #stage,
+@media (max-width: 1120px) {
+  #about li {
+    padding-inline: 24px;
+  }
+
+  #about code,
+  #about a,
+  #about span {
+    padding-inline: 14px;
+    font-size: 0.94rem;
+  }
+}
+
+@media (max-width: 900px) {
   #about {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #about li + li::before {
+    inset: -1px 22px auto;
+    border-top: 3px dotted var(--ink);
+    border-left: 0;
+  }
+}
+
+@media (max-width: 700px) {
+  header nav button:not([hidden]) {
+    justify-content: center;
+    width: 48px;
+    min-height: 48px;
+    padding: 0;
+  }
+
+  header nav span {
+    display: none;
+  }
+
+  [data-view="home"] #stage {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -652,12 +756,6 @@ footer svg {
 
   [data-view="home"] #actions button {
     width: 100%;
-  }
-
-  #about li + li::before {
-    inset: -1px 22px auto;
-    border-top: 3px dotted var(--ink);
-    border-left: 0;
   }
 
   #about {

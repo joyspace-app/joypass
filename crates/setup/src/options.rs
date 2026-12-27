@@ -1,10 +1,12 @@
-use joypass_core::JoyPassId;
+use joypass_core::{JoyPassId, PasskeyCode};
 
 use crate::Result;
 
 #[derive(Debug, Default)]
 pub struct Options {
     pub owner: Option<JoyPassId>,
+    pub passkeys: Vec<PasskeyCode>,
+    pub removed: Vec<JoyPassId>,
     pub users: Vec<String>,
     pub server_name: Option<String>,
     pub yes: bool,
@@ -23,6 +25,8 @@ impl Options {
             };
             match *name {
                 "--owner" => options.owner = Some(value()?.parse()?),
+                "--passkey" => options.passkeys.push(value()?.parse()?),
+                "--remove-owner" => options.removed.push(value()?.parse()?),
                 "--users" => {
                     let names = value()?.split(',').filter(|name| !name.is_empty());
                     options.users = names.map(str::to_owned).collect();

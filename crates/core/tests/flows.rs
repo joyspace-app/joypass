@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use common::{Device, site};
 use joypass_core::{
-    Change, Error, JoyPassId, LoginRequest, PendingLogin, PendingSetup, Registry, SetupSecret,
-    SignedChange,
+    Change, Confirmed, Error, JoyPassId, LoginRequest, PasskeyCode, PendingLogin, PendingSetup,
+    Registry, SetupAnswer, SetupSecret, SetupTag, SignedChange,
 };
 
 const LIFETIME: Duration = Duration::from_secs(60);
@@ -22,6 +22,14 @@ fn signed(registry: &Registry, device: &Device, change: Change) -> SignedChange 
         assertion: device.sign(&registry.challenge(&change)),
         change,
     }
+}
+
+fn confirmed(devices: &[&Device]) -> Confirmed {
+    let mut confirmed = Confirmed::default();
+    for device in devices {
+        confirmed.add(PasskeyCode::of(&device.passkey()));
+    }
+    confirmed
 }
 
 fn request(server: u8, user: &str) -> LoginRequest {
@@ -65,7 +73,16 @@ fn sign_in_works_once() {
     let now = Instant::now();
     let mut login = PendingLogin::new(request(1, "capybara"), now, LIFETIME);
     let answer = device.sign(&login.request().challenge());
-    let mut approve = || login.approve(&site(), &registry, &device.passkey(), &answer, now);
+    let mut approve = || {
+        login.approve(
+            &site(),
+            &registry,
+            &confirmed(&[&device]),
+            &device.passkey(),
+            &answer,
+            now,
+        )
+    };
     assert_eq!(approve(), Ok(()));
     assert_eq!(approve(), Err(Error::AlreadyUsed));
 }
@@ -83,7 +100,14 @@ fn answer_fits_only_its_own_request() {
     ] {
         let mut login = PendingLogin::new(other, now, LIFETIME);
         assert_eq!(
-            login.approve(&site(), &registry, &device.passkey(), &answer, now),
+            login.approve(
+                &site(),
+                &registry,
+                &confirmed(&[&device]),
+                &device.passkey(),
+                &answer,
+                now
+            ),
             Err(Error::WrongChallenge)
         );
     }
@@ -99,6 +123,7 @@ fn late_answer_is_rejected() {
         login.approve(
             &site(),
             &registry(&device),
+            &confirmed(&[&device]),
             &device.passkey(),
             &answer,
             now + LIFETIME
@@ -118,6 +143,7 @@ fn wrong_answer_does_not_spoil_the_request() {
         login.approve(
             &site(),
             &registry,
+            &confirmed(&[&owner]),
             &key.passkey(),
             &signer.sign(&challenge),
             now,
@@ -166,11 +192,18 @@ fn lost_device_is_replaced_without_changing_the_id() {
     assert_eq!(loaded.checkpoint(), registry.checkpoint());
 
     let now = Instant::now();
-    for (device, result) in [(&old, Err(Error::UnknownPasskey)), (&new, Ok(()))] {
+    for (device, result) in [(&old, Err(Error::RemovedPasskey)), (&new, Ok(()))] {
         let mut login = PendingLogin::new(request(1, "capybara"), now, LIFETIME);
         let answer = device.sign(&login.request().challenge());
         assert_eq!(
-            login.approve(&site(), &loaded, &device.passkey(), &answer, now),
+            login.approve(
+                &site(),
+                &loaded,
+                &confirmed(&[&old, &new]),
+                &device.passkey(),
+                &answer,
+                now
+            ),
             result
         );
     }
@@ -247,16 +280,125 @@ fn setup_link_works_once_and_protects_the_id() {
     let tag = page.tag(&id).unwrap();
     let guess = SetupSecret::generate().unwrap().tag(&replaced).unwrap();
     let now = Instant::now();
+    let answer = |id, tag: &SetupTag| SetupAnswer {
+        id,
+        tag: *tag,
+        passkey: None,
+    };
 
     let mut late = PendingSetup::new(secret.clone(), now, LIFETIME);
-    assert_eq!(late.accept(&id, &tag, now + LIFETIME), Err(Error::Expired));
+    assert_eq!(
+        late.accept(&answer(id, &tag), now + LIFETIME),
+        Err(Error::Expired)
+    );
 
     let mut setup = PendingSetup::new(secret, now, LIFETIME);
-    assert_eq!(setup.accept(&replaced, &tag, now), Err(Error::InvalidLink));
+    for bad in [answer(replaced, &tag), answer(replaced, &guess)] {
+        assert_eq!(setup.accept(&bad, now), Err(Error::InvalidLink));
+    }
+    assert_eq!(setup.accept(&answer(id, &tag), now), Ok(id.into()));
     assert_eq!(
-        setup.accept(&replaced, &guess, now),
-        Err(Error::InvalidLink)
+        setup.accept(&answer(id, &tag), now),
+        Err(Error::AlreadyUsed)
     );
-    assert_eq!(setup.accept(&id, &tag, now), Ok(()));
-    assert_eq!(setup.accept(&id, &tag, now), Err(Error::AlreadyUsed));
+}
+
+#[test]
+fn setup_link_protects_the_used_passkey() {
+    let secret = SetupSecret::generate().unwrap();
+    let id = JoyPassId::of(&Device::new(1).passkey());
+    let used = PasskeyCode::of(&Device::new(2).passkey());
+    let other = PasskeyCode::of(&Device::new(3).passkey());
+    let now = Instant::now();
+    let mut answer = SetupAnswer {
+        id,
+        tag: secret.tag(&id).unwrap(),
+        passkey: Some(secret.passkey(&id, used).unwrap()),
+    };
+    let mut setup = PendingSetup::new(secret, now, LIFETIME);
+    answer.passkey.as_mut().unwrap().code = other;
+    assert_eq!(setup.accept(&answer, now), Err(Error::InvalidLink));
+    answer.passkey.as_mut().unwrap().code = used;
+    assert_eq!(setup.accept(&answer, now), Ok(used));
+}
+
+#[test]
+fn code_survives_text_and_rejects_typos() {
+    let passkey = Device::new(1).passkey();
+    let code = PasskeyCode::of(&passkey);
+    let text = code.to_string();
+    assert_eq!(text.len(), 22);
+    assert_eq!(text.parse(), Ok(code));
+    assert_eq!(
+        format!("joypass-{text}"),
+        JoyPassId::of(&passkey).to_string()
+    );
+    assert_eq!(code.short().replace('-', ""), text[..12]);
+    for bad in ["", &text[1..], &code.short(), &format!("{text}1")] {
+        assert_eq!(bad.parse::<PasskeyCode>(), Err(Error::InvalidCode), "{bad}");
+    }
+}
+
+#[test]
+fn server_accepts_a_new_passkey_only_after_confirmation() {
+    let (first, second, third) = (Device::new(1), Device::new(2), Device::new(3));
+    let mut list = registry(&first);
+    let add = signed(&list, &first, Change::Add(second.passkey()));
+    list.apply(&site(), &add).unwrap();
+    let own = confirmed(&[&first]);
+    assert_eq!(own.check(&list, &first.passkey()), Ok(()));
+    assert_eq!(
+        own.check(&list, &second.passkey()),
+        Err(Error::UnconfirmedPasskey)
+    );
+    assert_eq!(
+        own.check(&list, &third.passkey()),
+        Err(Error::UnknownPasskey)
+    );
+    assert_eq!(own.waiting(&list), [&second.passkey()]);
+    let both = confirmed(&[&first, &second]);
+    assert_eq!(both.check(&list, &second.passkey()), Ok(()));
+    assert!(both.waiting(&list).is_empty());
+
+    let now = Instant::now();
+    let mut login = PendingLogin::new(request(1, "capybara"), now, LIFETIME);
+    let challenge = login.request().challenge();
+    let mut approve = |confirmed: &Confirmed, signer: &Device| {
+        let answer = signer.sign(&challenge);
+        login.approve(&site(), &list, confirmed, &second.passkey(), &answer, now)
+    };
+    assert_eq!(approve(&own, &third), Err(Error::BadSignature));
+    assert_eq!(approve(&own, &second), Err(Error::UnconfirmedPasskey));
+    assert_eq!(approve(&both, &second), Ok(()));
+}
+
+#[test]
+fn unconfirmed_passkey_cannot_remove_a_confirmed_one() {
+    let (first, stranger, new) = (Device::new(1), Device::new(2), Device::new(3));
+    let mut list = registry(&first);
+    for (signer, change) in [
+        (&first, Change::Add(stranger.passkey())),
+        (&stranger, Change::Remove(first.passkey())),
+        (&stranger, Change::Add(new.passkey())),
+    ] {
+        let change = signed(&list, signer, change);
+        list.apply(&site(), &change).unwrap();
+    }
+    let mut own = confirmed(&[&first]);
+    assert_eq!(own.check(&list, &first.passkey()), Ok(()));
+    assert_eq!(own.disputed(&list), [&first.passkey()]);
+    let trusting = confirmed(&[&first, &stranger]);
+    assert_eq!(
+        trusting.check(&list, &first.passkey()),
+        Err(Error::RemovedPasskey)
+    );
+    assert!(trusting.disputed(&list).is_empty());
+
+    own.accept_removals(&list);
+    own.add(PasskeyCode::of(&new.passkey()));
+    assert_eq!(
+        own.check(&list, &first.passkey()),
+        Err(Error::RemovedPasskey)
+    );
+    assert_eq!(own.check(&list, &new.passkey()), Ok(()));
 }

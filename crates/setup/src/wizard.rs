@@ -2,22 +2,27 @@ use std::fs;
 use std::time::{Duration, Instant};
 
 use joypass_client::Service;
-use joypass_core::JoyPassId;
+use joypass_core::{JoyPassId, PasskeyCode};
 
 use crate::accounts::{Account, available};
 use crate::facts::Facts;
 use crate::files::{self, Plan, password_was_on, write_plan};
 use crate::link::Link;
 use crate::options::Options;
+use crate::passkeys::{self, Decision};
 use crate::screen::{Key, Screen, View};
 use crate::text::{DETAILS, consent, head, lines};
 use crate::{Failure, Result};
 
-const LONG: Duration = Duration::from_secs(3600);
+pub const LONG: Duration = Duration::from_secs(3600);
 const TICK: Duration = Duration::from_millis(200);
 const NEEDS_TERMINAL: &str = "\
 JoyPass setup needs an interactive terminal.
 Without one, use: sudo joypass --owner JOYPASS_ID --users NAMES --yes";
+
+const NO_NEW_PASSKEYS: &str = "
+No new passkey is waiting. If you added one, sign in to this server with your \
+old passkey first, then run sudo joypass again.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -108,7 +113,7 @@ fn wait_for_passkey(
     head: &[String],
     server_name: &str,
     service: Option<Service>,
-) -> Result<Option<JoyPassId>> {
+) -> Result<Option<(JoyPassId, PasskeyCode)>> {
     let mut link = Link::create(server_name, service)?;
     let started = Instant::now();
     let body = vec![
@@ -127,8 +132,8 @@ fn wait_for_passkey(
         if matches!(screen.key(TICK), Some(Key::Escape | Key::Closed)) {
             return Ok(None);
         }
-        if let Some(id) = link.answer() {
-            return Ok(Some(id));
+        if let Some(answer) = link.answer() {
+            return Ok(Some(answer));
         }
         if link.has_expired(started) {
             return Err("The link expired. Run sudo joypass to get a new one.".into());
@@ -220,21 +225,43 @@ pub fn install(facts: &Facts, options: &Options) -> Result<Outcome> {
             return Err(format!("The SSH settings do not let {user} sign in with JoyPass.").into());
         }
     }
-    let (id, users) =
+    let given = |id: JoyPassId| match options.passkeys.as_slice() {
+        [] => vec![id.into()],
+        passkeys => passkeys.to_vec(),
+    };
+    let mut removed = options.removed.clone();
+    let (id, passkeys, users) =
         if let (Some(id), true, false) = (options.owner, options.yes, options.users.is_empty()) {
-            (id, options.users.clone())
+            (id, given(id), options.users.clone())
         } else if options.yes {
             return Err("--yes needs --owner and --users.".into());
         } else {
             let mut screen = Screen::open().ok_or_else(|| Failure::from(NEEDS_TERMINAL))?;
+            let mut body = consent(facts);
+            if files::is_installed() {
+                match passkeys::confirm(&mut screen, &server_name)? {
+                    Decision::Nothing => body.extend(lines(NO_NEW_PASSKEYS)),
+                    Decision::Canceled => return Ok(Outcome::Canceled),
+                    Decision::Confirmed(codes) => {
+                        drop(screen);
+                        for code in codes {
+                            println!(
+                                "Confirmed: {}. It can sign in to this server now.",
+                                code.short()
+                            );
+                        }
+                        return Ok(Outcome::Shown);
+                    }
+                }
+            }
             let head = head(&server_name);
             let foot = "Y: agree and start   D: details and risks   Esc: cancel";
-            if !ask_consent(&mut screen, &head, &consent(facts), foot, Some(facts))? {
+            if !ask_consent(&mut screen, &head, &body, foot, Some(facts))? {
                 return Ok(Outcome::Canceled);
             }
             screen.next_page()?;
-            let id = match options.owner {
-                Some(id) => id,
+            let (id, passkeys) = match options.owner {
+                Some(id) => (id, given(id)),
                 None => match wait_for_passkey(
                     &mut screen,
                     &head,
@@ -243,7 +270,7 @@ pub fn install(facts: &Facts, options: &Options) -> Result<Outcome> {
                         .as_ref()
                         .map(|address| Service::new(address, &delivery_key)),
                 )? {
-                    Some(id) => id,
+                    Some((id, code)) => (id, vec![code]),
                     None => return Ok(Outcome::Canceled),
                 },
             };
@@ -256,10 +283,20 @@ pub fn install(facts: &Facts, options: &Options) -> Result<Outcome> {
             } else {
                 options.users.clone()
             };
-            (id, users)
+            if let Some(config) = files::config()?
+                && !passkeys::replace(&mut screen, &server_name, &config, id, &users, &mut removed)?
+            {
+                return Ok(Outcome::Canceled);
+            }
+            (id, passkeys, users)
         };
+    if removed.contains(&id) {
+        return Err("--remove-owner needs another JoyPass ID than the one you connect.".into());
+    }
     let plan = Plan {
         id,
+        passkeys,
+        removed,
         users,
         server_name,
         places: facts.waiting_places(),
@@ -289,11 +326,22 @@ pub fn remove(options: &Options) -> Result<Outcome> {
     }
 }
 
-pub fn done(plan: &Plan) {
+pub fn done(plan: &Plan) -> Result<()> {
     let users = plan.users.join(",");
     let first = plan.users.first().map_or("", String::as_str);
+    let mut passkeys = String::new();
+    if plan.passkeys != [plan.id.into()] {
+        for code in &plan.passkeys {
+            passkeys.push_str(&format!(" --passkey {code}"));
+        }
+    }
+    for id in &plan.removed {
+        println!("Removed: {id}. It cannot sign in to this server anymore.");
+        passkeys.push_str(&format!(" --remove-owner {id}"));
+    }
     println!(
-        "Done. Try it in a new window: ssh {first}@{}\n\nFor your other servers:\nsudo joypass --owner {} --users {users} --yes",
+        "Done. Try it in a new window: ssh {first}@{}\n\nFor your other servers:\nsudo joypass --owner {}{passkeys} --users {users} --yes",
         plan.server_name, plan.id
     );
+    passkeys::report(plan.id, &plan.passkeys)
 }

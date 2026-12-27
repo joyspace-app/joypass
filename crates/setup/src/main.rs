@@ -4,6 +4,7 @@ mod facts;
 mod files;
 mod link;
 mod options;
+mod passkeys;
 mod screen;
 mod session;
 mod text;
@@ -64,7 +65,7 @@ fn run(arguments: &[&str]) -> Result<ExitCode> {
         }
         ["check-agent"] => checks::agent()?,
         ["check-ssh", facts] => checks::ssh(&Facts::load(facts)?)?,
-        ["done", facts] => wizard::done(&files::read_plan(Path::new(facts))?),
+        ["done", facts] => wizard::done(&files::read_plan(Path::new(facts))?)?,
         _ => return Err("unknown command".into()),
     }
     Ok(ExitCode::SUCCESS)

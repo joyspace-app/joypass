@@ -1,0 +1,13 @@
+[package]
+name = "joypass-state"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+joypass-core = { path = "../core" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

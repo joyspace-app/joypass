@@ -7,7 +7,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use joypass_core::{
-    Answer, JoyPassId, LoginMessage, LoginRequest, Outcome, PendingLogin, RelyingParty, Step,
+    Answer, Error, JoyPassId, LoginMessage, LoginRequest, Outcome, PendingLogin, RelyingParty, Step,
 };
 use joypass_local::Connection;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -158,17 +158,17 @@ impl Logins {
         let deadline = accepted
             .deadline
             .min(Instant::now() + config.passkey_wait());
-        let allowed = accepted.user == user
-            && wait(module, deadline, || self.passkey_decision(&mut accepted)) == Some(true);
+        let outcome = if accepted.user == user {
+            wait(module, deadline, || self.passkey_decision(&mut accepted))
+        } else {
+            None
+        };
+        let outcome = outcome.unwrap_or(Outcome::Closed);
+        let allowed = outcome == Outcome::SignedIn;
         if allowed {
             let now = Instant::now();
             self.known.remember(user, accepted.source, now);
         }
-        let outcome = if allowed {
-            Outcome::SignedIn
-        } else {
-            Outcome::Closed
-        };
         self.courier.end(&accepted.id, outcome);
         eprintln!(
             "sign-in {} user={user} request={}",
@@ -178,11 +178,11 @@ impl Logins {
         Ok(allowed)
     }
 
-    fn passkey_decision(&self, accepted: &mut Accepted) -> Option<bool> {
+    fn passkey_decision(&self, accepted: &mut Accepted) -> Option<Outcome> {
         let answer = match self.courier.take(&accepted.id, Step::Passkey)? {
             Answer::Cancel => {
                 self.known.forget(&accepted.user, accepted.source);
-                return Some(false);
+                return Some(Outcome::Closed);
             }
             Answer::Continue => return None,
             Answer::Passkey(answer) => answer,
@@ -190,28 +190,47 @@ impl Logins {
         if !accepted.owners.contains(&answer.id) {
             return None;
         }
-        let approved = self
-            .seen
-            .registry(&self.site, &answer)
-            .and_then(|registry| {
-                accepted.login.approve(
-                    &self.site,
-                    &registry,
-                    &answer.passkey,
-                    &answer.assertion,
-                    Instant::now(),
-                )
-            });
+        let is_owner = config::load().is_ok_and(|config| {
+            let owners = config.users.get(&accepted.user);
+            owners.is_some_and(|owners| owners.contains(&answer.id))
+        });
+        if !is_owner {
+            eprintln!(
+                "passkey refused request={}: its access was removed",
+                accepted.id
+            );
+            return Some(Outcome::Closed);
+        }
+        let registry = self.seen.registry(&self.site, &answer);
+        let confirmed = match joypass_state::confirmed() {
+            Ok(confirmed) => confirmed.unwrap_or_default(),
+            Err(error) => {
+                eprintln!("passkey refused request={}: {error}", accepted.id);
+                return Some(Outcome::PasskeyRefused);
+            }
+        };
+        let approved = registry.and_then(|registry| {
+            accepted.login.approve(
+                &self.site,
+                &registry,
+                &confirmed,
+                &answer.passkey,
+                &answer.assertion,
+                Instant::now(),
+            )
+        });
         match approved {
-            Ok(()) => Some(true),
+            Ok(()) => Some(Outcome::SignedIn),
             Err(error) => {
                 eprintln!("passkey rejected request={}: {error}", accepted.id);
-                None
+                let is_refused = matches!(error, Error::UnconfirmedPasskey | Error::RemovedPasskey);
+                is_refused.then_some(Outcome::PasskeyRefused)
             }
         }
     }
 
     pub fn forget_closed(&self) {
+        self.seen.save_again();
         let now = Instant::now();
         lock(&self.accepted).retain(|connection, accepted| {
             let keep = now < accepted.deadline && connection.is_open();

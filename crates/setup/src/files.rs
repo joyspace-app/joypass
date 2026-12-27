@@ -4,13 +4,13 @@ use std::io::{ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, fchown};
 use std::path::Path;
 
-use joypass_core::{Config, DeliveryKey, JoyPassId};
+use joypass_core::{Config, DeliveryKey, JoyPassId, PasskeyCode};
+use joypass_state::{confirmed_or_known, create_directory, list_path, registry, save_confirmed};
 use serde::{Deserialize, Serialize};
 
 use crate::Result;
 use crate::facts::Facts;
 
-const STATE_DIRECTORY: &str = "/var/lib/joypass";
 const STATE: &str = "/var/lib/joypass/install.json";
 const CONFIG_DIRECTORY: &str = "/etc/joypass";
 const SERVICE: &str = "/usr/share/joypass/service";
@@ -28,6 +28,8 @@ const PAM_LINES: [&str; 2] = [
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Plan {
     pub id: JoyPassId,
+    pub passkeys: Vec<PasskeyCode>,
+    pub removed: Vec<JoyPassId>,
     pub users: Vec<String>,
     pub server_name: String,
     pub places: usize,
@@ -101,10 +103,7 @@ pub fn password_was_on() -> bool {
 }
 
 fn save_state(state: &State) -> Result<()> {
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(STATE_DIRECTORY)?;
+    create_directory()?;
     replace(Path::new(STATE), &serde_json::to_vec(state)?, 0o600)
 }
 
@@ -140,12 +139,20 @@ pub fn delivery_key() -> Result<DeliveryKey> {
     }
 }
 
+pub fn config() -> Result<Option<Config>> {
+    match fs::read(Config::PATH) {
+        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
 pub fn write_config(directory: &Path) -> Result<()> {
     let plan = read_plan(directory)?;
     let path = Path::new(Config::PATH);
-    let mut config = match fs::read(path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)?,
-        Err(error) if error.kind() == ErrorKind::NotFound => {
+    let mut config = match config()? {
+        Some(config) => config,
+        None => {
             let mut server_id = [0; 32];
             getrandom::fill(&mut server_id)
                 .map_err(|_| "the system random generator is unavailable")?;
@@ -160,8 +167,18 @@ pub fn write_config(directory: &Path) -> Result<()> {
                 delivery_key: None,
             }
         }
-        Err(error) => return Err(error.into()),
     };
+    let mut confirmed = confirmed_or_known(&config)?;
+    for id in &plan.removed {
+        confirmed.forget((*id).into());
+        if let Some(registry) = registry(*id)? {
+            let known = registry.known().iter();
+            known.for_each(|passkey| confirmed.forget(PasskeyCode::of(passkey)));
+        }
+    }
+    plan.passkeys.iter().for_each(|code| confirmed.add(*code));
+    create_directory()?;
+    save_confirmed(&confirmed)?;
     config.server_name = plan.server_name;
     config.waiting_places = Some(plan.places);
     config.service = plan.service;
@@ -172,11 +189,18 @@ pub fn write_config(directory: &Path) -> Result<()> {
             owners.push(plan.id);
         }
     }
+    config.users.retain(|_, owners| {
+        owners.retain(|id| !plan.removed.contains(id));
+        !owners.is_empty()
+    });
     DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(CONFIG_DIRECTORY)?;
-    replace(path, &serde_json::to_vec_pretty(&config)?, 0o600)
+    replace(path, &serde_json::to_vec_pretty(&config)?, 0o600)?;
+    plan.removed
+        .iter()
+        .try_for_each(|id| remove(&list_path(*id)))
 }
 
 pub fn ssh_lines(facts: &Facts) -> Vec<&'static str> {
@@ -273,7 +297,7 @@ pub fn undo_pam() -> Result<()> {
 }
 
 pub fn forget() -> Result<()> {
-    for directory in [CONFIG_DIRECTORY, STATE_DIRECTORY] {
+    for directory in [CONFIG_DIRECTORY, joypass_state::DIRECTORY] {
         match fs::remove_dir_all(directory) {
             Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.into()),
             _ => {}
@@ -305,7 +329,7 @@ pub fn changes(facts: &Facts) -> Vec<String> {
         "{}: server name, accounts, JoyPass ID",
         Config::PATH
     ));
-    lines.push(format!("{STATE_DIRECTORY}: JoyPass state"));
+    lines.push(format!("{}: JoyPass state", joypass_state::DIRECTORY));
     lines.push("joypass-agent: new service, starts with the server".to_owned());
     lines
 }

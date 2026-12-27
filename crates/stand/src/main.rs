@@ -5,7 +5,7 @@ use std::io;
 use base64ct::{Base64UrlUnpadded, Encoding};
 use joypass_core::{
     Algorithm, Answer, Assertion, Change, JoyPassId, LoginMessage, Passkey, PasskeyAnswer,
-    Registry, SetupAnswer, SetupSecret, SignedChange,
+    PasskeyCode, Registry, SetupAnswer, SetupSecret, SignedChange,
 };
 use ml_dsa::{Keypair, MlDsa44, MlDsa65, Signer};
 use p256::ecdsa;
@@ -79,30 +79,43 @@ impl Device {
     }
 }
 
-fn answer(owner: &Device, signer: &Device, claimed: &Device, moved: bool) -> Result<Answer> {
+fn read_step(step: &str) -> Option<(Device, Change)> {
+    step.match_indices(['+', '-']).find_map(|(place, sign)| {
+        let signer = Device::new(&step[..place]).ok()?;
+        let target = Device::new(&step[place + 1..]).ok()?.passkey().ok()?;
+        let change = if sign == "+" {
+            Change::Add
+        } else {
+            Change::Remove
+        };
+        Some((signer, change(target)))
+    })
+}
+
+fn history(owner: &Device, steps: &str) -> Result<Vec<SignedChange>> {
+    let first = owner.passkey()?;
+    let mut registry = Registry::new(JoyPassId::of(&first), first)?;
+    let mut changes = Vec::new();
+    for step in steps.split(',').filter(|step| !step.is_empty()) {
+        let (signer, change) = read_step(step).ok_or("a step is SIGNER+NEW or SIGNER-OLD")?;
+        let signed = SignedChange {
+            signer: signer.passkey()?,
+            assertion: signer.sign(&registry.challenge(&change)),
+            change,
+        };
+        registry.apply(&joypass_core::RelyingParty::joypass(), &signed)?;
+        changes.push(signed);
+    }
+    Ok(changes)
+}
+
+fn answer(owner: &Device, signer: &Device, claimed: &Device, steps: &str) -> Result<Answer> {
     let message: LoginMessage = serde_json::from_reader(io::stdin())?;
     let first = owner.passkey()?;
-    let id = JoyPassId::of(&first);
-    let mut changes = Vec::new();
-    if moved {
-        let mut registry = Registry::new(id, first.clone())?;
-        for (device, change) in [
-            (owner, Change::Add(signer.passkey()?)),
-            (signer, Change::Remove(first.clone())),
-        ] {
-            let signed = SignedChange {
-                signer: device.passkey()?,
-                assertion: device.sign(&registry.challenge(&change)),
-                change,
-            };
-            registry.apply(&joypass_core::RelyingParty::joypass(), &signed)?;
-            changes.push(signed);
-        }
-    }
     Ok(Answer::Passkey(Box::new(PasskeyAnswer {
-        id,
+        id: JoyPassId::of(&first),
         first,
-        changes,
+        changes: history(owner, steps)?,
         passkey: claimed.passkey()?,
         assertion: signer.sign(&message.request.challenge()),
     })))
@@ -116,32 +129,43 @@ fn main() -> Result<()> {
             println!("{}", JoyPassId::of(&Device::new(seed)?.passkey()?));
             return Ok(());
         }
-        ["connect", seed, link] => {
+        ["code", seed] => {
+            println!("{}", PasskeyCode::of(&Device::new(seed)?.passkey()?));
+            return Ok(());
+        }
+        ["connect", seed, link, used @ ..] => {
             let id = JoyPassId::of(&Device::new(seed)?.passkey()?);
             let (_, secret) = link.split_once('#').ok_or("the link has no secret")?;
             let secret: SetupSecret = secret.parse()?;
             let answer = SetupAnswer {
                 id,
                 tag: secret.tag(&id)?,
+                passkey: match used {
+                    [used] => {
+                        let code = PasskeyCode::of(&Device::new(used)?.passkey()?);
+                        Some(secret.passkey(&id, code)?)
+                    }
+                    _ => None,
+                },
             };
             println!("{}", serde_json::to_string(&answer)?);
             return Ok(());
         }
         ["sign", owner] => {
             let owner = Device::new(owner)?;
-            answer(&owner, &owner, &owner, false)?
+            answer(&owner, &owner, &owner, "")?
         }
         ["forge", owner, stranger] => {
             let (owner, stranger) = (Device::new(owner)?, Device::new(stranger)?);
-            answer(&owner, &stranger, &owner, false)?
+            answer(&owner, &stranger, &owner, "")?
         }
-        ["moved", owner, new] => {
-            let (owner, new) = (Device::new(owner)?, Device::new(new)?);
-            answer(&owner, &new, &new, true)?
+        ["list", owner, steps, signer] => {
+            let (owner, signer) = (Device::new(owner)?, Device::new(signer)?);
+            answer(&owner, &signer, &signer, steps)?
         }
         _ => {
             return Err(
-                "usage: joypass-stand id|connect|sign|forge|moved [ALGORITHM:]SEED [LINK|SEED]"
+                "usage: joypass-stand id|code|connect|sign|forge|list [ALGORITHM:]SEED [LINK|SEED|STEPS] [SEED]"
                     .into(),
             );
         }

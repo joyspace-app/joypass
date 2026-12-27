@@ -8,6 +8,7 @@ import socket
 import subprocess
 import sys
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -15,6 +16,7 @@ BASE = ["-F", "/dev/null", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHos
         "-o", "LogLevel=ERROR"]
 KEY = BASE + ["-i", "/keys/id", "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes"]
 NUMBERS = itertools.count(1)
+READY = deque()
 SECOND = "ml-dsa-65:2"
 CONSENT = "Y: agree and start"
 SHOW = os.environ.get("SHOW")
@@ -30,6 +32,13 @@ def need(value, text):
 
 
 def new_address():
+    try:
+        return READY.popleft()
+    except IndexError:
+        return add_address()
+
+
+def add_address():
     own = ipaddress.ip_interface(subprocess.run(["ip", "-4", "-o", "addr", "show", "eth0"], capture_output=True,
                                                 text=True, check=True).stdout.split()[3])
     address = own.network.broadcast_address - 256 - next(NUMBERS)
@@ -103,11 +112,17 @@ class Host:
                            capture_output=True, text=True, timeout=30)
         return p.stdout == "IN\n"
 
-    def passkey(self, user, device="1"):
+    def code(self, device):
+        return subprocess.run(["/stand/joypass-stand", "code", device], capture_output=True, text=True, check=True).stdout.strip()
+
+    def restart(self):
+        self.root("systemctl restart joypass-agent.service; until [ -S /run/joypass/agent.sock ]; do sleep 0.1; done; sleep 0.3")
+
+    def passkey(self, user, *how):
         p = subprocess.Popen(["ssh", "-b", new_address(), *BASE, "-o", "PubkeyAuthentication=no", f"{user}@{self.name}",
                               "echo IN"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              text=True)
-        self.root(f"/stand/approve {device}", check=False)
+        self.root("/stand/approve " + shlex.join(how or ("1",)), check=False)
         try:
             return p.communicate(timeout=5)[0] == "IN\n"
         except subprocess.TimeoutExpired:
@@ -115,11 +130,11 @@ class Host:
             p.communicate()
             return False
 
-    def connect(self, window, device="1"):
+    def connect(self, window, device="1", *used):
         text = window.wait("Waiting for your passkey")
         link = re.search(r"https://pass\.joyspace\.app/#\w{22}", text)
         need(link, f"no link:\n{text}")
-        answer = subprocess.run(["/stand/joypass-stand", "connect", device, link[0]], capture_output=True, text=True,
+        answer = subprocess.run(["/stand/joypass-stand", "connect", device, link[0], *used], capture_output=True, text=True,
                                 check=True).stdout.strip()
         self.root("cd /run/joypass/courier/setup && for f in *.request; do echo " + shlex.quote(answer) +
                   ' > "${f%.request}.answer"; done')
@@ -366,7 +381,213 @@ def no_systemd(h):
     untouched(h, before, "a refusal without systemd")
 
 
-CHECKS = [no_systemd, cancel, details, accounts, full, silent, override, refuse, killed, small]
+def short(code):
+    return "-".join((code[:4], code[4:8], code[8:12]))
+
+
+def with_list(h, steps, device):
+    return h.passkey("capybara", "list", "1", steps, device)
+
+
+def installed(h, *more):
+    p = h.joypass("--owner", h.owner, *more, "--users", "capybara", "--yes")
+    need(p.returncode == 0, p.stdout + p.stderr)
+    return p.stdout
+
+
+def removed(h, before, where):
+    p = h.joypass("remove", "--yes")
+    need(p.returncode == 0, p.stdout + p.stderr)
+    untouched(h, before, where)
+
+
+def confirm(h, *answers):
+    w = Window(h, "sudo joypass")
+    for text, key in answers:
+        w.wait(text)
+        if key is None:
+            w.close()
+            time.sleep(3)
+            return ""
+        w.press(key)
+    text = w.wait("EXIT:")
+    w.close()
+    return text
+
+
+def new_passkey(h):
+    before = h.snapshot()
+    installed(h)
+    need(with_list(h, "", "1"), "the first passkey does not work")
+    need(not with_list(h, "1+2", "2"), "a new passkey works without a confirmation")
+    code = f"Code: {short(h.code('2'))}"
+    for answers in ([(code, "Escape")], [(code, "C-c")], [(code, "Enter"), (code, "Space"), (code, "Escape")],
+                    [(code, "n"), (CONSENT, "Escape")]):
+        need("Canceled" in confirm(h, *answers), f"no cancel after {answers}")
+        need(not with_list(h, "1+2", "2"), f"the passkey works after {answers}")
+    confirm(h, (code, None))
+    need(not with_list(h, "1+2", "2"), "the passkey works after a lost connection")
+    need("Confirmed: " + short(h.code("2")) in confirm(h, (code, "y")), "no confirmation")
+    need(with_list(h, "1+2", "2") and with_list(h, "1+2", "1"), "a confirmed passkey does not work")
+    confirm(h, ("No new passkey is waiting", "Escape"))
+    need(with_list(h, "1+2,1+3,1+4", "1"), "the longer list was refused")
+    three, four = (f"Code: {short(h.code(one))}" for one in "34")
+    order = [(three, "y"), (four, "n")]
+    first = Window(h, "sudo joypass")
+    if four in first.wait("Code: "):
+        order.reverse()
+    first.close()
+    time.sleep(3)
+    confirm(h, *order)
+    need(with_list(h, "1+2,1+3,1+4", "3"), "the confirmed one of two does not work")
+    need(not with_list(h, "1+2,1+3,1+4", "4"), "the other one of two works")
+    removed(h, before, "new passkeys")
+
+
+def lost_passkey(h):
+    before = h.snapshot()
+    installed(h, "--passkey", h.code("1"), "--passkey", h.code("2"))
+    need(with_list(h, "1+2", "2"), "a passkey from the command does not work")
+    need(with_list(h, "1+2,2-1", "2"), "the passkey that removed another one does not work")
+    for steps in ("1+2,2-1", "1+2", ""):
+        need(not with_list(h, steps, "1"), f"a removed passkey works with the list {steps!r}")
+    removed(h, before, "a removed passkey")
+    installed(h)
+    need(with_list(h, "1+5,5-1", "1"), "an unconfirmed passkey removed a confirmed one")
+    need(not with_list(h, "1+5,5-1", "5"), "an unconfirmed passkey works after a removal")
+    w = Window(h, "sudo joypass")
+    text = w.wait("Code: ")
+    need(f"stops removed passkeys: {short(h.code('1'))}" in text, text)
+    w.press("y")
+    w.wait("Confirmed: ")
+    w.close()
+    need(with_list(h, "1+5,5-1", "5") and not with_list(h, "1+5,5-1", "1"), "the confirmed removal does not count")
+    removed(h, before, "a disputed removal")
+
+
+def lost_everything(h):
+    before = h.snapshot()
+    both = ("--passkey", h.code("1"), "--passkey", h.code("2"))
+    p = h.joypass("--owner", h.owner, *both, "--users", "capybara,quokka", "--yes")
+    need(p.returncode == 0, p.stdout + p.stderr)
+    need(with_list(h, "1+2", "1"), "the first passkey does not work")
+
+    def again(*answers, device="3"):
+        w = Window(h, "sudo joypass")
+        w.wait(CONSENT)
+        w.press("y")
+        h.connect(w, device)
+        w.press("Enter")
+        for text, key in answers:
+            w.wait(text)
+            w.press(key)
+        text = w.wait("EXIT:")
+        w.close()
+        return text
+
+    new, question = f"joypass-{h.code('3')}", re.escape(f"[x] {h.owner}")
+    old = h.config()
+    for key in ("Escape", "C-c"):
+        need("Canceled" in again((question, key)), "no cancel")
+        need(h.config() == old, f"{key} changed the accounts")
+    text = again((question, "Space"), ("No passkey will open: quokka", "Space"), ("Enter: keep all", "Enter"))
+    need("Removed" not in text and h.config()["users"] == {"capybara": [h.owner, new], "quokka": [h.owner]}, text)
+    need(with_list(h, "1+2", "1") and h.passkey("capybara", "3"), "one of two people cannot sign in")
+    need("Who else can" not in again(device="3"), "a known ID is asked about the others")
+    removed(h, before, "two people")
+
+    installed(h, *both)
+    need(with_list(h, "1+2", "1"), "the first passkey does not work")
+    late = subprocess.Popen(["ssh", "-b", new_address(), *BASE, "-o", "PubkeyAuthentication=no", f"capybara@{h.name}", "echo IN"],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    h.root("cd /run/joypass/courier; until ls outbox/*.continue; do sleep 0.1; done; "
+           "for f in outbox/*.continue; do echo '\"continue\"' > inbox/${f#outbox/}; done; until ls outbox/*.passkey; do sleep 0.1; done")
+    text = again((question, "Space"), ("Enter: remove", "Enter"))
+    need(f"Removed: {h.owner}" in text and h.config()["users"] == {"capybara": [new]}, text)
+    need(f"--owner {new} --remove-owner {h.owner}" in " ".join(text.split()), text)
+    h.root("/stand/approve list 1 1+2 1", check=False)
+    need(late.communicate(timeout=10)[0] != "IN\n", "a waiting sign-in used the removed access")
+    need(h.root(f"ls /var/lib/joypass/{h.owner}.json", check=False).returncode != 0, "the old list is left")
+    confirmed = h.root("cat /var/lib/joypass/confirmed.json").stdout
+    need(h.code("1") not in confirmed and h.code("2") not in confirmed, "an old passkey is still confirmed")
+    need(h.passkey("capybara", "3") and not with_list(h, "1+2", "1"), "the old access still works or the new one does not")
+    need(h.key(), "the key sign-in is broken")
+    for _ in range(2):
+        p = h.joypass("--owner", h.owner, "--remove-owner", new, "--users", "capybara", "--yes")
+        need(p.returncode == 0 and h.config()["users"] == {"capybara": [h.owner]}, p.stdout + p.stderr)
+    need(with_list(h, "1+2", "1") and not h.passkey("capybara", "3"), "the command did not replace the access")
+    p = h.joypass("--owner", h.owner, "--remove-owner", h.owner, "--users", "capybara", "--yes")
+    need(p.returncode == 1 and h.config()["users"] == {"capybara": [h.owner]}, "the connected ID removed itself")
+    removed(h, before, "a replaced access")
+
+
+def commands(h):
+    before = h.snapshot()
+    text = installed(h, "--passkey", h.code("2"))
+    need(f"--passkey {h.code('2')}" in text, text)
+    need(not with_list(h, "1+2", "1") and with_list(h, "1+2", "2"), "the command confirmed a wrong passkey")
+    files = "sha256sum /var/lib/joypass/* /etc/joypass/*"
+    old = h.root(files).stdout
+    installed(h, "--passkey", h.code("2"))
+    need(h.root(files).stdout == old, "a repeated command changed the state")
+    for bad in ("short", h.code("3")[:-1], h.code("3") + "1", h.owner):
+        p = h.joypass("--owner", h.owner, "--passkey", bad, "--users", "capybara", "--yes")
+        need(p.returncode == 1 and "invalid passkey code" in p.stderr, f"{bad}: {p.stdout}{p.stderr}")
+    need(h.root(files).stdout == old, "a wrong command changed the state")
+    text = installed(h, "--passkey", h.code("6"))
+    need(f"has not seen passkey {short(h.code('6'))}" in text, text)
+    removed(h, before, "commands")
+    w = Window(h, "sudo joypass")
+    w.wait(CONSENT)
+    w.press("y")
+    h.connect(w, "1", "2")
+    w.press("Enter")
+    need(f"--passkey {h.code('2')}" in w.wait(r"Done\.[\s\S]*EXIT:0", 25), w.text())
+    w.close()
+    need(with_list(h, "1+2", "2") and not with_list(h, "1+2", "1"), "the setup confirmed a passkey that was not used")
+    removed(h, before, "a setup with the second passkey")
+
+
+def faults(h):
+    before = h.snapshot()
+    state = "/var/lib/joypass"
+    installed(h, "--passkey", h.code("1"), "--passkey", h.code("2"))
+    need(with_list(h, "1+2", "2"), "the second passkey does not work")
+    h.root(f"systemctl disable --now joypass-agent.service; cp -a {state} /dev/shm/joypass; mv {state} {state}.old; "
+           f"ln -s /dev/shm/joypass {state}; : > /stand/agent.log")
+    h.restart()
+    h.root("dd if=/dev/zero of=/dev/shm/full bs=4k 2>/dev/null; true")
+    need(with_list(h, "1+2,2-1", "2"), "a full disk closed the server")
+    need(not with_list(h, "1+2", "1"), "a removed passkey works while the disk is full")
+    log = h.root("cat /stand/agent.log").stdout
+    need("cannot save the passkey list, will try again" in log, log)
+    h.root("rm /dev/shm/full; sleep 7")
+    need("the passkey list is saved" in h.root("cat /stand/agent.log").stdout, "the list was not saved again")
+    h.restart()
+    need(not with_list(h, "1+2", "1"), "a removed passkey works after a restart")
+    h.root(f"systemctl disable --now joypass-agent.service; rm {state}; rm -r /dev/shm/joypass; mv {state}.old {state}")
+    for content in ("broken", "", '{"passkeys":["short"]}'):
+        h.root(f"printf %s {shlex.quote(content)} > {state}/confirmed.json")
+        h.restart()
+        need(not with_list(h, "1+2", "1"), f"a passkey works with a damaged file {content!r}")
+        need(h.key(), "a damaged file broke the key sign-in")
+    p = h.joypass("--owner", h.owner, "--users", "capybara", "--yes")
+    need(p.returncode == 1 and "is damaged" in p.stderr, p.stdout + p.stderr)
+    h.root(f"rm {state}/confirmed.json")
+    h.restart()
+    need(with_list(h, "1+2", "1") and with_list(h, "1+2", "2"), "known passkeys do not work after an update")
+    need(not with_list(h, "1+2,1+3", "3"), "an update confirmed a passkey that came later")
+    h.root(f"rm {state}/confirmed.json {state}/joypass-* {state}/seen.json")
+    h.restart()
+    need(with_list(h, "", "1") and not with_list(h, "1+2", "2"), "an update without a list confirmed a wrong passkey")
+    removed(h, before, "faults")
+
+
+CHECKS = [no_systemd, cancel, details, accounts, full, silent, new_passkey, lost_passkey, lost_everything, commands, faults, override, refuse, killed, small]
+
+
+ONLY = os.environ.get("ONLY", "").split()
+CHECKS = [check for check in CHECKS if not ONLY or check.__name__ in ONLY]
 
 
 def run(name):
@@ -403,7 +624,7 @@ def main():
     bad = 0
     for i, check in enumerate(CHECKS):
         cells = [table[n][i] if i < len(table[n]) else (None, "not run", 0) for n in names]
-        print(f"{check.__name__:10}", " ".join(f"{'FAIL' if error else 'ok':>7} {spent:4.0f}s" for _, error, spent in cells))
+        print(f"{check.__name__:12}", " ".join(f"{'FAIL' if error else 'ok':>7} {spent:4.0f}s" for _, error, spent in cells))
         bad += sum(error is not None for _, error, _ in cells)
     for name in names:
         for title, error, _ in table[name]:

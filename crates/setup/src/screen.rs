@@ -1,12 +1,15 @@
 use std::env;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
 use rustix::termios::{OptionalActions, OutputModes, Termios, tcgetattr, tcgetwinsize, tcsetattr};
 
+use crate::session::processes;
+
+const SESSION_CHECK: Duration = Duration::from_secs(1);
 const ESCAPE_PAUSE: Duration = Duration::from_millis(60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,6 +34,7 @@ pub struct Screen {
     saved: Termios,
     drawn: usize,
     size: (usize, usize),
+    session: Vec<u32>,
 }
 
 pub fn wrap(line: &str, width: usize) -> Vec<String> {
@@ -87,6 +91,7 @@ impl Screen {
             saved,
             drawn: 0,
             size: (0, 0),
+            session: processes(),
         })
     }
 
@@ -186,8 +191,14 @@ impl Screen {
     }
 
     pub fn key(&mut self, timeout: Duration) -> Option<Key> {
-        if !self.has_input(timeout) {
-            return None;
+        let end = Instant::now() + timeout;
+        while !self.has_input(SESSION_CHECK.min(end.saturating_duration_since(Instant::now()))) {
+            if processes() != self.session {
+                return Some(Key::Closed);
+            }
+            if Instant::now() >= end {
+                return None;
+            }
         }
         Some(match self.byte() {
             None | Some(3 | 4) => Key::Closed,

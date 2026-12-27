@@ -9,6 +9,7 @@ publish.workspace = true
 joypass-client = { path = "../client" }
 joypass-core = { path = "../core" }
 joypass-local = { path = "../local" }
+joypass-state = { path = "../state" }
 rustix.workspace = true
 serde_json.workspace = true
 
