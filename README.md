@@ -63,7 +63,7 @@ Keep at least two passkeys, for example on a phone and on a computer.
 - **Your server decides.** It checks every passkey signature itself. The JoyPass service only delivers the request and cannot approve it.
 - **A new passkey needs you on the server.** Nobody can add one to your servers from the page alone.
 - **Each approval is for one sign-in.** The signature covers the server, the user, the address, and a one-time value, so it cannot be used again.
-- **There is no secret to steal from your computer.** The passkey stays in your phone, computer, or password manager.
+- **No key files to look after.** Your passkey is kept by your device or password manager, so protect them well. If a passkey is stolen, remove it with another one.
 - **It does not lock you out.** SSH keys work even when the JoyPass service is down.
 - **It is ready for post-quantum passkeys.** JoyPass accepts ML-DSA-44, ML-DSA-65, and ES256.
 
