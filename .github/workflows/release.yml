@@ -26,6 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - run: sh package/notes.sh
       - run: sh tests/package/run.sh debian:12
       - run: docker build --target package --output . . && mv joypass.deb "joypass_${{ matrix.name }}.deb"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -52,10 +53,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          sh package/notes.sh "$version" > notes.md
           cd files
           sha256sum joypass_*.deb > SHA256SUMS
           gh release create "v$version" --draft --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "JoyPass $version" \
-            --notes "Changes: https://github.com/joyspace-app/joypass/commits/v$version. Installation: https://github.com/joyspace-app/joypass#install" joypass_*.deb SHA256SUMS
+            --notes-file ../notes.md joypass_*.deb SHA256SUMS
           files=$(gh release view "v$version" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | sort | join(" ")')
           [ "$files" = "SHA256SUMS joypass_amd64.deb joypass_arm64.deb" ] || { echo "::error::The draft has other files: $files"; exit 1; }
           gh release edit "v$version" --repo "$GITHUB_REPOSITORY" --draft=false --latest
