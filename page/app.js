@@ -137,6 +137,9 @@ async function request(method, path, body) {
     session = null;
     throw new Error("Your time on this page ran out. Open it again.");
   }
+  if (response.status === 429) {
+    throw new Error("Too many attempts. Try again later.");
+  }
   if (!response.ok) {
     throw new Error("JoyPass is not available right now. Try again.");
   }
