@@ -536,7 +536,8 @@ button:hover:enabled,
   outline-offset: 3px;
 }
 
-h1:focus-visible {
+h1:focus-visible,
+#alerts-title:focus-visible {
   outline: none;
 }
 
