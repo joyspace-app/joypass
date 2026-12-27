@@ -4,6 +4,7 @@ const BOTS = { telegram: "t.me", max: "max.ru" };
 const SITE = "pass.joyspace.app";
 const API = "https://pass-api.joyspace.app/v1/";
 const REFRESH = 2000;
+const COMMAND = "sudo joypass";
 const PAUSE = 1000;
 const RESULT_CHECKS = 20;
 const LINK_LIFETIME = 600000;
@@ -181,25 +182,30 @@ function signInRow({ server, user, source, isOwn }) {
   };
 }
 
-function copyable(source, term) {
-  const address = document.createElement("span");
-  const name = term.textContent;
-  address.className = "address";
-  address.textContent = source;
-  address.title = "Copy IP";
-  address.addEventListener("click", async () => {
+function copyable(value, title, term) {
+  const place = document.createElement("span");
+  place.className = "copyable";
+  place.textContent = value;
+  place.title = title;
+  const label = term ?? place;
+  const name = label.textContent;
+  place.addEventListener("click", async () => {
     if (!getSelection().isCollapsed) {
       return;
     }
     try {
-      await navigator.clipboard.writeText(source);
-      term.textContent = "Copied";
-      setTimeout(() => (term.textContent = name), 1500);
+      await navigator.clipboard.writeText(value);
+      label.textContent = "Copied";
+      setTimeout(() => (label.textContent = name), 1500);
     } catch {
-      getSelection().selectAllChildren(address);
+      getSelection().selectAllChildren(place);
     }
   });
-  return address;
+  return place;
+}
+
+function withCommand(text) {
+  return text.split(COMMAND).flatMap((part, index) => (index === 0 ? [part] : [copyable(COMMAND, "Copy"), part]));
 }
 
 function show({ title, text = "", steps = [], facts = [], warning = "", note = "", actions = [], view = "task" }) {
@@ -209,13 +215,13 @@ function show({ title, text = "", steps = [], facts = [], warning = "", note = "
   byId("passkeys").hidden ||= !session;
   document.body.dataset.view = view;
   byId("title").textContent = title;
-  byId("text").textContent = text;
+  byId("text").replaceChildren(...withCommand(text));
   byId("text").hidden = !text;
   byId("steps").hidden = steps.length === 0;
   byId("steps").replaceChildren(
     ...steps.map((step) => {
       const line = document.createElement("li");
-      line.textContent = step;
+      line.append(...withCommand(step));
       return line;
     }),
   );
@@ -230,7 +236,7 @@ function show({ title, text = "", steps = [], facts = [], warning = "", note = "
       const term = document.createElement("dt");
       const detail = document.createElement("dd");
       term.textContent = name;
-      detail.append(name === "From" ? copyable(value, term) : value);
+      detail.append(name === "From" ? copyable(value, "Copy IP", term) : value);
       if (isOwn) {
         detail.append(" ", ownMark());
       }
@@ -669,7 +675,7 @@ async function myPasskeys() {
   });
   show({
     title: "My passkeys",
-    text: "A new passkey works on a server after you compare its code there with sudo joypass.",
+    text: "To allow a new passkey, run sudo joypass on your server.",
     actions: [
       ...active.map((one) => [row(one), async () => onePasskey(one, active)]),
       ["Add a passkey", add],
@@ -825,7 +831,7 @@ function compareAddresses(source, own) {
 function showRefusal(server, passkey, back) {
   show(passkey.is_active ? {
     title: "This server does not accept this passkey yet",
-    text: "Sign in with your old passkey or an SSH key, then run sudo joypass on the server. It shows this code.",
+    text: "Sign in with your old passkey or an SSH key, run sudo joypass, and compare the code.",
     facts: [["Server", server], ["Code", passkey.short]],
     actions: back,
   } : {

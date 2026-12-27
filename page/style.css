@@ -336,10 +336,17 @@ dd {
   min-width: 4.2em;
 }
 
-#facts .address {
+.copyable {
   text-decoration: underline dotted;
   text-underline-offset: 4px;
   cursor: pointer;
+}
+
+#text .copyable,
+#steps .copyable {
+  color: var(--ink);
+  font: 0.92em ui-monospace, Menlo, Consolas, monospace;
+  white-space: nowrap;
 }
 
 #facts .own {
