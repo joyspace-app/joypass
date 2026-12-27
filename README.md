@@ -32,11 +32,13 @@ Connect as usual. The sign-in appears on [pass.joyspace.app](https://pass.joyspa
 
 ## More servers
 
-After setup, JoyPass prints one command for your other servers. It asks no questions, so it also works in Ansible or cloud-init:
+After setup, JoyPass prints a command for your other servers. Copy it from the terminal, your JoyPass ID is already in it. The command asks no questions, so it also works in Ansible or cloud-init:
 
 ```sh
 sudo joypass --owner JOYPASS_ID --users capybara --yes
 ```
+
+Your JoyPass ID starts with `joypass-`. It is the same on all your servers and covers all your passkeys. It is not a secret: nobody can sign in with it alone.
 
 | Command | What it does |
 |---|---|

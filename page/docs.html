@@ -78,8 +78,9 @@ TASK
 </section>
 <section id="servers">
 <h2><a href="#servers">Add more servers</a></h2>
-<p>One passkey works for all your servers. Install the package on the next server and run the command that the first setup printed. It asks no questions, so it also works in cloud-init.</p>
+<p>One passkey works for all your servers. Install the package on the next server and run the command that the first setup printed. Your JoyPass ID is already in it. The command asks no questions, so it also works in cloud-init.</p>
 <pre><code>sudo joypass --owner JOYPASS_ID --users capybara --yes</code></pre>
+<p>Your JoyPass ID starts with <code>joypass-</code>. It is the same on all your servers and covers all your passkeys. It is not a secret: nobody can sign in with it alone.</p>
 </section>
 <section id="ansible">
 <h2><a href="#ansible">Many servers with Ansible</a></h2>
